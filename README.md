@@ -82,7 +82,7 @@ The app works without it (those panels just don't appear). See `analytics/README
 
 ### iPhone app
 
-`client/ios` is the same app for iPhone (Capacitor, Swift Package Manager). It keeps sharing the rider's location with the screen locked. Building it needs a Mac with Xcode; the **iPhone app** GitHub Action checks that it compiles on every change. Until then, iPhone riders can use the web app (Safari → Share → Add to Home Screen). See docs/DEPLOYMENT.md.
+`client/ios` is the same app for iPhone (Capacitor, Swift Package Manager). It keeps sharing the rider's location with the screen locked and, on iOS 16.2+, shows the next turn, km to go and arrival time on the lock screen and in the Dynamic Island (a Live Activity). Building it needs a Mac with Xcode; the **iPhone app** GitHub Action checks that it compiles on every change. Until then, iPhone riders can use the web app (Safari → Share → Add to Home Screen). See docs/DEPLOYMENT.md.
 
 ### Group riding (captain mode)
 
@@ -107,7 +107,7 @@ Before leaving (on Wi-Fi), tap **Download offline map** on the trip screen. NavN
 **Analytics:** Python, FastAPI, pandas, NumPy, scikit-learn, SQLAlchemy, pytest
 
 **Maps:** MapLibre GL vector maps from OpenFreeMap (free, no API key, light + dark styles), optional self-hosted Protomaps tiles served by the API, OpenStreetMap raster as an automatic fallback, Esri satellite view (online only). Routing: OSRM (FOSSGIS car/bike/foot servers) / OpenRouteService. Search: Nominatim + Photon (proxied server-side)
-**Testing:** Vitest, Supertest, socket.io-client (144 server + 60 client tests), pytest (34 analytics tests), two Playwright end-to-end tests (a two-browser run with 66 checks, including a full offline drill, and a three-phone group ride with 33 checks) and a field test that replays group rides on nine real Pune routes
+**Testing:** Vitest, Supertest, socket.io-client (144 server + 68 client tests), pytest (34 analytics tests), two Playwright end-to-end tests (a two-browser run with 66 checks, including a full offline drill, and a three-phone group ride with 33 checks) and a field test that replays group rides on nine real Pune routes
 
 ---
 
@@ -242,7 +242,7 @@ Navigation-Network-NAVNET/
 │   │   ├── routes/            AppRoutes, ProtectedRoute (role-based)
 │   │   └── assets/
 │   ├── android/               Capacitor Android app (APK built by .github/workflows/android.yml)
-│   └── ios/                   Capacitor iPhone app (open in Xcode; build check in .github/workflows/ios.yml)
+│   └── ios/                   Capacitor iPhone app + NavNetWidget (Live Activity); open in Xcode, build check in .github/workflows/ios.yml
 ├── server/                    Express + Socket.IO API
 │   ├── prisma/                schema.prisma, migrations/ (npm run db:deploy), seed.js
 │   ├── src/

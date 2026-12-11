@@ -48,14 +48,20 @@ npm install
 VITE_API_URL=https://your-navnet.onrender.com npm run ios:sync
 npm run ios:open          # opens Xcode
 ```
-1. In Xcode, select the **App** target → **Signing & Capabilities** → **Team**: sign in with your Apple ID (a free one works).
-2. If Xcode says the bundle identifier isn't available, change `com.navnet.app` to something unique, e.g. `com.yourname.navnet`.
+1. In Xcode, select the **App** target → **Signing & Capabilities** → **Team**: sign in with your Apple ID (a free one works). Do the same for the **NavNetWidget** target (it draws the lock-screen card).
+2. If Xcode says the bundle identifier isn't available, change `com.navnet.app` to something unique, e.g. `com.yourname.navnet`, and the widget's `com.navnet.app.NavNetWidget` to match (`com.yourname.navnet.NavNetWidget`): it must start with the app's.
 3. Plug in the iPhone, pick it at the top of Xcode and press **Run**. The first time, turn on **Settings → Privacy & Security → Developer Mode** on the iPhone, and trust your developer profile in **Settings → General → VPN & Device Management**.
 4. In the app, allow **Location** (choose **Always** to keep sharing with the screen locked) and **Notifications**.
 
 With a free Apple ID the app runs for 7 days, then Xcode installs it again. A paid Apple Developer account ($99/year) lasts a year and allows TestFlight and the App Store.
 
-On iPhone, voice directions and the map work while NavNet is open, and the rider's location keeps going to the group with the screen locked. The next turn on the lock screen is Android-only for now (on iPhone it needs a Live Activity).
+On iPhone, voice directions and the map work while NavNet is open, and the rider's location keeps going to the group with the screen locked. On iOS 16.2 and later the **next turn, km to go and arrival time** also show on the lock screen and in the Dynamic Island (a Live Activity, drawn by the **NavNetWidget** extension):
+- It appears when the ride starts with NavNet open, and goes when the rider leaves the ride screen or turns location sharing off. "You've arrived" stays up for 10 minutes.
+- If the app stops updating it (closed, or no GPS for 2 minutes), it says **Open NavNet to update** rather than show old directions.
+- A rider who swipes it away won't see it again until the next ride. It can be turned off in **Settings → NavNet → Live Activities**.
+- On iOS 15 everything else works; there's just no lock-screen card.
+
+If you change the version in Xcode, change it for both targets (App and NavNetWidget) so they match.
 
 The **iPhone app** GitHub Action builds `client/ios` for the iOS Simulator on every change to `client/`, so you know it still compiles without a Mac.
 

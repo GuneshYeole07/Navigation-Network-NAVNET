@@ -188,6 +188,7 @@ model Trip {
   routeDistance   Float // metres
   routeDuration   Float // seconds
   routeProvider   String      @default("osrm")
+  routeSteps      Json? // routing engine's turn-by-turn steps: [{ index, duration, type, modifier, name, exit, towards }]
   maxMembers      Int         @default(20)
   vehicleType     VehicleType @default(BIKE)
   speedLimitKmh   Int         @default(80)

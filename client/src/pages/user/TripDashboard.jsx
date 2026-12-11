@@ -8,6 +8,7 @@ import { useGeolocation } from "../../hooks/useGeolocation";
 import { useRideNav } from "../../hooks/useRideNav";
 import { useLockScreenNav } from "../../native/lockScreenNav";
 import { bufferPosition, bufferedCount, flushPositions } from "../../utils/locationBuffer";
+import { trustedHeading } from "../../utils/gpsFilter";
 import { useSmartEta } from "../../hooks/useSmartEta";
 import { useWakeLock } from "../../hooks/useWakeLock";
 import { useAuth } from "../../context/AuthContext";
@@ -34,7 +35,8 @@ import { MemberStatusPill, TripStatusPill } from "../../components/ui/StatusPill
 import { FullScreenLoader } from "../../components/ui/Skeleton";
 import { CHECKPOINT_CATEGORIES, VEHICLE_TYPES } from "../../utils/constants";
 import { formatDateTime, formatDistance, formatSpeed } from "../../utils/format";
-import { bearing, cumulative, guideTo, haversine, turnText } from "../../utils/geo";
+import { bearing, cumulative, guideTo, haversine } from "../../utils/geo";
+import { voiceCues } from "../../utils/guidance";
 import { targetIcon } from "../../components/map/icons";
 import CaptainBar from "../../components/group/CaptainBar";
 import PushToTalk from "../../components/group/PushToTalk";
@@ -162,6 +164,46 @@ export default function TripDashboard() {
     }
   }, [guide, activeTarget, target]);
 
+  // Back online: upload the positions recorded while offline, so the track has no gap.
+  // Also retries every 15 s if an upload or a live send failed while "connected".
+  // Runs before the live stream below (effects run in order): while saved positions are being
+  // uploaded, new ones join the queue, so the server gets the ride in the order it happened
+  // and can follow it through a dead zone pass by pass. A failed upload doesn't hold them up.
+  const flushing = useRef(false);
+  const [unsent, setUnsent] = useState(0);
+  const [syncNote, setSyncNote] = useState(null);
+  const [synced, setSynced] = useState(null);
+  useEffect(() => {
+    const t = setInterval(() => setUnsent(bufferedCount(id)), 3000);
+    return () => clearInterval(t);
+  }, [id]);
+  useEffect(() => {
+    if (!connected || ended) return undefined;
+    const flush = async () => {
+      const n = bufferedCount(id);
+      if (!n || flushing.current) return;
+      flushing.current = true;
+      setSyncNote(`Uploading ${n} saved position${n === 1 ? "" : "s"}…`);
+      try {
+        await flushPositions(id, emit);
+        setSyncNote(`Back online: ${n} position${n === 1 ? "" : "s"} uploaded, your track has no gap.`);
+        setSynced(n);
+        setTimeout(() => {
+          setSyncNote(null);
+          setSynced(null);
+        }, 8000);
+      } catch {
+        setSyncNote(null); // retried below
+      } finally {
+        flushing.current = false;
+        setUnsent(bufferedCount(id));
+      }
+    };
+    flush();
+    const t = setInterval(flush, 15000);
+    return () => clearInterval(t);
+  }, [connected, ended, id, emit]);
+
   // Stream my position (throttled by battery level). If a fix arrives inside the throttle
   // window, send it when the window ends: the last position must never be dropped, or a
   // rider who stops moving looks stuck at an old spot. With no network, positions are kept
@@ -171,7 +213,7 @@ export default function TripDashboard() {
     lat: p.lat,
     lng: p.lng,
     speed: p.speed,
-    heading: p.heading,
+    heading: trustedHeading(p), // none when it's a guess (parked, no Doppler): the map arrow and route matching use it
     accuracy: p.raw?.accuracy ?? p.accuracy, // the phone's own accuracy, for GPS-quality checks
     battery,
     recordedAt: p.timestamp || Date.now(),
@@ -181,7 +223,7 @@ export default function TripDashboard() {
   }, [position]);
   useEffect(() => {
     if (!sharing || !position || ended) return undefined;
-    if (!connected) {
+    if (!connected || flushing.current) {
       bufferPosition(id, fixPayload(position));
       return undefined;
     }
@@ -204,7 +246,7 @@ export default function TripDashboard() {
     if (!sharing || ended || !connected) return undefined;
     const t = setInterval(() => {
       const p = latestPosition.current;
-      if (!p || Date.now() - lastSent.current.at < 20000 || (p.speed ?? 0) > 3) return;
+      if (!p || flushing.current || Date.now() - lastSent.current.at < 20000 || (p.speed ?? 0) > 3) return;
       lastSent.current = { at: Date.now() };
       emit("location:update", { ...fixPayload(p), recordedAt: Date.now() }).catch(() => {});
     }, 5000);
@@ -212,71 +254,12 @@ export default function TripDashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sharing, ended, connected, emit]);
 
-  // Back online: upload the positions recorded while offline, so the track has no gap.
-  // Also retries every 15 s if an upload or a live send failed while "connected".
-  const [unsent, setUnsent] = useState(0);
-  const [syncNote, setSyncNote] = useState(null);
-  const [synced, setSynced] = useState(null);
-  useEffect(() => {
-    const t = setInterval(() => setUnsent(bufferedCount(id)), 3000);
-    return () => clearInterval(t);
-  }, [id]);
-  useEffect(() => {
-    if (!connected || ended) return undefined;
-    let busy = false;
-    const flush = async () => {
-      const n = bufferedCount(id);
-      if (!n || busy) return;
-      busy = true;
-      setSyncNote(`Uploading ${n} saved position${n === 1 ? "" : "s"}…`);
-      try {
-        await flushPositions(id, emit);
-        setSyncNote(`Back online: ${n} position${n === 1 ? "" : "s"} uploaded, your track has no gap.`);
-        setSynced(n);
-        setTimeout(() => {
-          setSyncNote(null);
-          setSynced(null);
-        }, 8000);
-      } catch {
-        setSyncNote(null); // retried below
-      } finally {
-        busy = false;
-        setUnsent(bufferedCount(id));
-      }
-    };
-    flush();
-    const t = setInterval(flush, 15000);
-    return () => clearInterval(t);
-  }, [connected, ended, id, emit]);
-
-  // ── Voice cues: turns, off-route, arrival ──
-  const spoken = useRef({ turn300: null, turnNow: null, offRoute: false, arrived: false });
+  // ── Voice cues: turns (timed by speed), off-route, arrival ──
+  const spoken = useRef({});
   useEffect(() => {
     if (!nav || ended) return;
-    const s = spoken.current;
-    if (nav.arrived && !s.arrived) {
-      s.arrived = true;
-      speak("You have arrived at the destination.");
-      return;
-    }
-    if (nav.offRoute && !s.offRoute) {
-      s.offRoute = true;
-      speak("You are off the route. Head back to the green line.", { urgent: true });
-    } else if (!nav.offRoute && s.offRoute) {
-      s.offRoute = false;
-      speak("Back on route.");
-    }
-    const t = nav.nextTurn;
-    if (t && !nav.offRoute) {
-      if (t.distance <= 300 && t.distance > 80 && s.turn300 !== t.along) {
-        s.turn300 = t.along;
-        speak(`In ${Math.round(t.distance / 50) * 50} metres, ${turnText(t).toLowerCase()}.`);
-      } else if (t.distance <= 60 && s.turnNow !== t.along) {
-        s.turnNow = t.along;
-        speak(`${turnText(t)} now.`);
-      }
-    }
-  }, [nav, ended]);
+    for (const cue of voiceCues(nav, spoken.current, position?.speed)) speak(cue.text, { urgent: cue.urgent });
+  }, [nav, ended]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const getFix = useCallback(() => {
     if (position) return { ...position, battery };

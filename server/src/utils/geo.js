@@ -50,11 +50,17 @@ export function polylineLength(line) {
  * back near itself, so progress doesn't "teleport" between legs.
  *
  * Optional `prefer`: where the route goes past the same place more than once (an out-and-back
- * road, a loop ride that ends where it starts, switchbacks), every pass within `slack` metres
- * (default 50) of the nearest one is a candidate, and the lowest-cost pass wins:
- *   { first: true }  the earliest pass: a rider's first fix is the start of their ride.
- *   { from, reach }  carrying on from progress `from`: going backwards costs the distance
- *                    gone back, getting more than `reach` metres ahead costs the excess.
+ * road, a loop ride that ends where it starts, a hairpin whose legs run side by side), every
+ * pass within `slack` metres (default 50) of the nearest one is a candidate (each dip in p's
+ * distance along the route is a pass), and the one with the lowest score wins. A pass scores
+ * its distance from p, plus:
+ *   - implausible progress: metres it would mean going back (beyond `tolerance`, default 15 m
+ *     of GPS jitter) or getting further than `reach` metres ahead of `from`;
+ *   - 1 km if `heading` (degrees, the rider's direction of travel) is given and the pass runs
+ *     the other way (more than 120° off): a hairpin's other leg, the way back of an out-and-back;
+ *   - a tenth of its distance from the expected progress `expect` (default `from`).
+ *   { first: true, heading? }          a rider's first fix: expected at the start of the route.
+ *   { from, reach, expect?, heading? } carrying on from progress `from`.
  * Without it, the nearest point wins (a road shared both ways is a tie, and the earlier
  * pass would always win it, even for a rider on the way back).
  */
@@ -90,31 +96,47 @@ export function projectOnLine(p, line, cum = cumulativeDistances(line), window =
   }
   if (!prefer || !Number.isFinite(best.distance)) return best;
 
-  // Passes = runs of consecutive segments about as close as the nearest; each is represented
-  // by its own nearest point, so the position along the chosen pass stays exact. At the tip
-  // of an out-and-back the way out and the way back are neighbouring segments on top of each
-  // other: equally near (within 1 m), so there the cost decides too.
+  // Passes = the dips in p's distance along the route: segments about as close as the nearest
+  // that no neighbouring segment beats. A hairpin's two legs, or an out-and-back's way out and
+  // way back, are separate dips even where every segment between them is near too (over the
+  // same road the two ways tie exactly, and both count). Each pass is represented by its own
+  // nearest point, so the position along the chosen pass stays exact; the lowest score wins.
+  const score = passScore(prefer, (i) => toDeg(Math.atan2(mx(line[i + 1][1]) - mx(line[i][1]), my(line[i + 1][0]) - my(line[i][0]))));
   const limit = best.distance + (prefer.slack ?? 50);
-  const cost = prefer.first
-    ? (along) => along
-    : (along) => Math.max(0, prefer.from - along) + Math.max(0, along - prefer.from - (prefer.reach ?? Infinity));
-  const nearer = (a, b) => a.distance < b.distance - 1 || (a.distance <= b.distance + 1 && cost(a.along) < cost(b.along));
   let pick = null;
-  let run = null;
-  let prev = -2;
+  let prev = null; // segment i - 1, if near
+  let cur = null; // segment i, if near: a dip unless a neighbour is nearer
+  const consider = (next) => {
+    if (cur && !(prev && prev.distance < cur.distance - 0.01) && !(next && next.distance < cur.distance - 0.01)) {
+      if (!pick || score(cur) < score(pick)) pick = cur;
+    }
+    prev = cur;
+    cur = next;
+  };
   for (let i = 0; i < line.length - 1; i++) {
-    if (skip(i)) continue;
-    measure(i);
-    if (segD > limit) continue;
-    const c = { distance: segD, along: segAlong, index: i };
-    if (i !== prev + 1) {
-      if (run && (!pick || cost(run.along) < cost(pick.along))) pick = run;
-      run = c;
-    } else if (nearer(c, run)) run = c;
-    prev = i;
+    let next = null;
+    if (!skip(i)) {
+      measure(i);
+      if (segD <= limit) next = { distance: segD, along: segAlong, index: i };
+    }
+    consider(next);
   }
-  if (run && (!pick || cost(run.along) < cost(pick.along))) pick = run;
+  consider(null);
   return pick;
+}
+
+/** Score of a candidate pass { distance, along, index } (see projectOnLine); dir(i) = segment i's bearing. */
+function passScore(prefer, dir) {
+  const tolerance = prefer.tolerance ?? 15;
+  const reach = prefer.reach ?? Infinity;
+  const expect = prefer.first ? 0 : (prefer.expect ?? prefer.from);
+  const heading = Number.isFinite(prefer.heading) ? prefer.heading : null;
+  return (c) => {
+    let s = c.distance + 0.1 * Math.abs(c.along - expect);
+    if (!prefer.first) s += Math.max(0, prefer.from - tolerance - c.along) + Math.max(0, c.along - prefer.from - reach);
+    if (heading != null && Math.abs(((heading - dir(c.index) + 540) % 360) - 180) > 120) s += 1000;
+    return s;
+  };
 }
 
 /** Point at a given distance along a polyline (used by the simulator and seeding). */

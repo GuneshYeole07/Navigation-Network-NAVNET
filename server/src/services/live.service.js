@@ -12,8 +12,9 @@
 import { prisma } from "../database/prisma.js";
 import { env } from "../config/env.js";
 import { cumulativeDistances, detectTurns, haversine, projectOnLine } from "../utils/geo.js";
+import { etaFrom, isManeuver, learnPace, newPace, placeSteps, plannedTimeline, sideOf } from "../utils/guidance.js";
 import { ApiError } from "../utils/ApiError.js";
-import { evaluateLocation, raiseAlert } from "./monitoring.service.js";
+import { WRONG_WAY_ON_ROUTE_M, evaluateLocation, raiseAlert } from "./monitoring.service.js";
 import { riderArrived } from "./webhook.service.js";
 import { emitToTrip, emitToTripAdmins, emitToUser } from "../socket/emitter.js";
 
@@ -50,6 +51,9 @@ function memberFromDb(m, visitedIds) {
     anchor: lat != null ? [lat, lng] : null,
     stationarySince: null,
     offRouteStreak: 0,
+    overSince: null, // first fix of a run above the speed limit
+    gapAlert: null, // { at, meters } when told they'd fallen behind the group
+    pace: newPace(), // how their riding compares with the planned time (ETA)
     ready: !!m.readyAt,
     checklist: m.checklist || {},
     history: [], // [{ t, p }] recent progress samples for wrong-direction detection
@@ -96,8 +100,13 @@ async function buildContext(tripId) {
   for (const m of trip.members) members.set(m.userId, memberFromDb(m, visitedBy.get(m.userId) || []));
 
   const { members: _m, checkpoints: _c, ...tripFields } = trip;
-  // Real junctions only (not gentle bends): used for "everyone has taken the turn".
-  const turns = detectTurns(line, cum).filter((t) => t.type !== "slight");
+  // The routing engine's steps: real junctions for "everyone has taken the turn", and the
+  // planned time along the road for ETAs. Older trips (and straight-line routes) have none:
+  // junctions are then guessed from the shape of the route.
+  const steps = placeSteps(trip.routeSteps, cum);
+  const turns = steps.length
+    ? steps.filter(isManeuver).map((s) => ({ along: s.along, side: sideOf(s.modifier), type: s.type, modifier: s.modifier ?? null, name: s.name ?? null }))
+    : detectTurns(line, cum).filter((t) => t.type !== "slight");
   const minProgress = Math.min(...[...members.values()].filter((m) => m.lat != null).map((m) => m.progress), Infinity);
   const turnPtr = turns.findIndex((t) => t.along > (Number.isFinite(minProgress) ? minProgress : 0));
   return {
@@ -107,6 +116,8 @@ async function buildContext(tripId) {
     total,
     checkpoints,
     members,
+    steps,
+    timeline: plannedTimeline(steps, total, trip.routeDuration),
     turns,
     turnPtr: turnPtr === -1 ? turns.length : turnPtr,
     gapAlerted: false,
@@ -197,6 +208,13 @@ export function markOffline(tripId, userId) {
 
 // ─────────────────────────── Derived views ───────────────────────────
 
+/** Metres to the destination: the end of the routed road or the admin's pin, whichever is nearer. */
+export function distanceToDestination(ctx, pos) {
+  const end = ctx.line?.[ctx.line.length - 1];
+  const pin = haversine(pos, [ctx.trip.destLat, ctx.trip.destLng]);
+  return end ? Math.min(pin, haversine(pos, end)) : pin;
+}
+
 function plannedSpeedKmh(ctx) {
   const { routeDistance, routeDuration } = ctx.trip;
   return routeDuration > 0 ? (routeDistance / routeDuration) * 3.6 : 40;
@@ -221,8 +239,9 @@ function nextCheckpoint(ctx, m) {
 export function serializeMember(ctx, m, now = Date.now()) {
   const leader = ctx.trip.leaderId ? ctx.members.get(ctx.trip.leaderId) : null;
   const remaining = m.arrivedAt ? 0 : Math.max(0, ctx.total - m.progress);
-  const basis = m.speedEma > 5 ? m.speedEma : plannedSpeedKmh(ctx);
-  const etaSeconds = remaining / (basis / 3.6);
+  // The planned time for the road still ahead, at this rider's pace so far (not their speed
+  // this second: a red light or an open highway would swing it by hours).
+  const etaSeconds = etaFrom(ctx.timeline, m.progress, m.pace);
   const next = nextCheckpoint(ctx, m);
   const hasPos = m.lat != null && m.lng != null;
 
@@ -335,6 +354,8 @@ export function tripView(ctx) {
     routeDistance: Math.round(ctx.total),
     routeDuration: t.routeDuration,
     routeProvider: t.routeProvider,
+    // Turn-by-turn steps placed on the route (`along` metres): spoken cues + ETA on the phone.
+    routeSteps: ctx.steps.map(({ index: _i, along, ...s }) => ({ ...s, along: Math.round(along * 10) / 10 })),
     checkpoints: ctx.checkpoints.map((c) => ({
       id: c.id,
       name: c.name,
@@ -399,9 +420,17 @@ export async function processBatch(tripId, userId, points) {
   const newest = keep[keep.length - 1];
   let result = null;
   if (newest && (!m.lastFixAt || newest.fixAt > m.lastFixAt)) {
+    // Follow the rider through the dead zone point by point (5 s apart), so a road that passes
+    // the same place twice (out-and-back, a loop, a hairpin) is followed pass by pass, as ridden.
+    let via = m.lat != null ? { along: m.progress, at: m.lastFixAt } : null;
+    for (const q of keep) {
+      if (q === newest || (m.lastFixAt && q.fixAt <= m.lastFixAt)) continue;
+      const proj = matchFix(ctx, [q.lat, q.lng], via, { fixAt: q.fixAt, speedKmh: q.speed, heading: q.heading });
+      if (proj.distance <= cfg.offRouteMeters) via = { along: proj.along, at: q.fixAt };
+    }
     // Already stored above, but the rider's state (progress, arrival, checkpoints passed in
     // the dead zone) is saved now: the phone may go quiet right after, e.g. arrived and closed.
-    result = await processLocation(tripId, userId, newest, { stored: true });
+    result = await processLocation(tripId, userId, newest, { stored: true, via });
   }
   return { stored: keep.length, received: points.length, live: result };
 }
@@ -414,7 +443,7 @@ function notifySafety(ctx, m, { speed, fixAt, heading, accuracy }) {
   const here = [m.lat, m.lng];
   const t = ctx.trip;
   // Stopping near the destination, a checkpoint or the group's meet point is normal.
-  const places = [[t.destLat, t.destLng], [t.startLat, t.startLng], ...ctx.checkpoints.map((c) => [c.lat, c.lng])];
+  const places = [[t.destLat, t.destLng], [t.startLat, t.startLng], ctx.line[0], ctx.line[ctx.line.length - 1], ...ctx.checkpoints.map((c) => [c.lat, c.lng])];
   if (t.meetLat != null && t.meetLng != null) places.push([t.meetLat, t.meetLng]);
   const nearPlace = places.some((p) => p[0] != null && haversine(here, p) <= 300);
   const msg = JSON.stringify({
@@ -433,6 +462,25 @@ function notifySafety(ctx, m, { speed, fixAt, heading, accuracy }) {
   prisma.$executeRaw`SELECT pg_notify('navnet_ping', ${msg})`.catch(() => {});
 }
 
+/**
+ * Where on the route a fix is. `ref` ({ along, at }) is where the rider last was on it, or null
+ * for their first fix. Where the road passes the same place more than once (an out-and-back, a
+ * loop ride ending at the start, a hairpin's two legs), the pass that fits best: no further
+ * ahead than ~180 km/h allows, about as far as their speed takes them, the way they're heading.
+ */
+function matchFix(ctx, pos, ref, { fixAt, speedKmh, heading }) {
+  const moving = speedKmh >= 8 && Number.isFinite(heading) ? heading : null;
+  if (!ref) return projectOnLine(pos, ctx.line, ctx.cum, null, { first: true, heading: moving });
+  const dt = ref.at != null && fixAt > ref.at ? (fixAt - ref.at) / 1000 : null;
+  const reach = dt != null ? Math.max(100, dt * 50) : Infinity;
+  const pace = Math.max((speedKmh || 0) / 3.6, plannedSpeedKmh(ctx) / 7.2);
+  const prefer = { from: ref.along, reach, expect: ref.along + Math.min(reach, (dt ?? 0) * pace), heading: moving };
+  const near = projectOnLine(pos, ctx.line, ctx.cum, { min: ref.along - 3000, max: ref.along + Math.max(15000, reach) }, prefer);
+  if (near.distance <= cfg.offRouteMeters) return near;
+  const global = projectOnLine(pos, ctx.line, ctx.cum, null, prefer);
+  return global.distance < near.distance ? global : near;
+}
+
 /** When the fix was taken (phone clock), kept within sane bounds of the server clock. */
 export function fixTime(recordedAt, now = Date.now()) {
   const t = recordedAt == null ? now : new Date(recordedAt).getTime();
@@ -441,12 +489,13 @@ export function fixTime(recordedAt, now = Date.now()) {
 }
 
 const MAX_PLAUSIBLE_KMH = 300;
+const PACE_ON_ROUTE_M = 100; // pace is learnt only while clearly riding the planned road
 
 /**
  * `stored`: the fix is already saved as a LocationPing (uploaded in a dead-zone batch), so it
  * isn't inserted again, but the rider's state is saved at once instead of on the throttle.
  */
-export async function processLocation(tripId, userId, p, { stored = false } = {}) {
+export async function processLocation(tripId, userId, p, { stored = false, via = null } = {}) {
   const ctx = await getContext(tripId);
   const { trip } = ctx;
   if (trip.status === "COMPLETED" || trip.status === "CANCELLED") {
@@ -494,19 +543,15 @@ export async function processLocation(tripId, userId, p, { stored = false } = {}
   }
   speed = Math.min(Math.max(speed, 0), 400);
 
-  // Progress along route, searched near the last known progress. Where the road goes past
-  // the same place twice (out-and-back, a loop ride ending at the start), the rider carries
-  // on from where they were (no further than ~180 km/h allows) instead of jumping to the
-  // other pass; their very first fix is the start of their ride, so the earliest pass.
+  // Progress along the route, carrying on from where the rider was (or, after a dead zone,
+  // from where the uploaded track left them: `via`). Their very first fix starts the ride.
   const hadPos = m.lat != null;
   const prevProgress = m.progress;
-  const prefer = hadPos
-    ? { from: m.progress, reach: dtFix != null && dtFix > 0 ? Math.max(1000, dtFix * 50) : Infinity }
-    : { first: true };
-  let proj = projectOnLine(pos, ctx.line, ctx.cum, hadPos ? { min: m.progress - 3000, max: m.progress + 15000 } : null, prefer);
-  if (proj.distance > cfg.offRouteMeters) {
-    const global = projectOnLine(pos, ctx.line, ctx.cum, null, prefer);
-    if (global.distance < proj.distance) proj = global;
+  const ref = via ?? (hadPos ? { along: m.progress, at: m.lastFixAt } : null);
+  const proj = matchFix(ctx, pos, ref, { fixAt, speedKmh: speed, heading: p.heading });
+  // Pace against the plan (ETA), from riding on the route only.
+  if (hadPos && m.distanceFromRoute <= PACE_ON_ROUTE_M && proj.distance <= PACE_ON_ROUTE_M) {
+    learnPace(m.pace, ctx.timeline, prevProgress, proj.along, dtFix);
   }
 
   // Stationary tracking (anchor resets once the member moves > 30 m)
@@ -534,16 +579,18 @@ export async function processLocation(tripId, userId, p, { stored = false } = {}
   m.flags.offline = false;
 
   // Sliding 2-minute window: "wrong way" means backtracking *recently*, not ever being
-  // behind your all-time furthest point (e.g. after turning back to help someone).
-  m.history.push({ t: now, p: m.progress });
+  // behind your all-time furthest point (e.g. after turning back to help someone). Only fixes
+  // on the planned road count (see WRONG_WAY_ON_ROUTE_M).
+  if (m.distanceFromRoute <= WRONG_WAY_ON_ROUTE_M) m.history.push({ t: now, p: m.progress });
   while (m.history.length && now - m.history[0].t > 120000) m.history.shift();
-  m.recentMax = Math.max(...m.history.map((h) => h.p));
+  m.recentMax = m.history.length ? Math.max(...m.history.map((h) => h.p)) : m.progress;
 
   const events = [];
 
-  // Arrival. On a loop ride the destination is also the start: it only counts once the
-  // rider has ridden at least half the route.
-  if (!m.arrivedAt && m.maxProgress >= ctx.total / 2 && haversine(pos, [trip.destLat, trip.destLng]) <= cfg.arrivalMeters) {
+  // Arrival: at the end of the road, or at the destination pin (a fort, a viewpoint, a resort
+  // can be pinned hundreds of metres from where the road ends). On a loop ride the destination
+  // is also the start: it only counts once the rider has ridden at least half the route.
+  if (!m.arrivedAt && m.maxProgress >= ctx.total / 2 && distanceToDestination(ctx, pos) <= cfg.arrivalMeters) {
     m.arrivedAt = now;
     m.progress = ctx.total;
     m.maxProgress = ctx.total;
@@ -678,6 +725,18 @@ export async function sweep(now = Date.now()) {
   }
 }
 
+const GAP_REMIND_MS = 15 * 60 * 1000; // still as far behind this long after the alert: remind
+
+/**
+ * Where a rider most likely is along the route now: their last progress, carried forward at
+ * their last speed for up to a minute since that fix arrived (moving riders on the route only).
+ */
+function progressNow(ctx, m, now) {
+  if (!(m.speed >= 5) || m.distanceFromRoute > cfg.offRouteMeters || m.lastSeenAt == null) return m.progress;
+  const secs = Math.min(60, Math.max(0, (now - m.lastSeenAt) / 1000));
+  return Math.min(ctx.total, m.progress + (m.speed / 3.6) * secs);
+}
+
 /**
  * Group-safety checks that only make sense for the convoy as a whole:
  *  • gap alerts — a rider has fallen too far behind the leader
@@ -693,17 +752,27 @@ export async function groupSafety(ctx, now = Date.now()) {
   const captain = { captainId: trip.leaderId, adminId: trip.adminId };
 
   if (trip.status === "ACTIVE" && riders.length > 1) {
+    // Compare everyone as of now: a phone on battery saver reports every 15–30 s, and at 60 km/h
+    // its last position is up to 500 m behind where it really is.
+    const estimated = new Map(riders.map((m) => [m, progressNow(ctx, m, now)]));
     const leader = trip.leaderId ? ctx.members.get(trip.leaderId) : null;
-    const ref = leader && riders.includes(leader) ? leader.progress : Math.max(...riders.map((m) => m.progress));
+    const ref = leader && riders.includes(leader) ? estimated.get(leader) : Math.max(...estimated.values());
     const limit = trip.gapAlertMeters || 1500;
     let maxGap = 0;
     for (const m of riders) {
       if (m.userId === trip.leaderId) continue;
-      const gap = ref - m.progress;
+      const gap = ref - estimated.get(m);
       maxGap = Math.max(maxGap, gap);
-      if (gap > limit) {
+      if (gap < limit / 2) m.gapAlert = null; // caught up: falling behind again is news again
+      // Once per falling-behind, not every few minutes while a slower rider stays behind
+      // (the field test's 3.5 h ride raised ~40 per rider): again only if the gap has grown a
+      // lot, or they're still as far behind 15 minutes on.
+      const last = m.gapAlert;
+      const news =
+        !last || gap >= last.meters + Math.max(1000, last.meters / 2) || (now - last.at >= GAP_REMIND_MS && gap >= last.meters - 250);
+      if (gap > limit && news) {
         const km = (gap / 1000).toFixed(1);
-        await raiseAlert(
+        const sent = await raiseAlert(
           trip.id,
           {
             type: "GAP",
@@ -714,6 +783,7 @@ export async function groupSafety(ctx, now = Date.now()) {
           m,
           captain,
         );
+        if (sent) m.gapAlert = { at: now, meters: gap };
         ctx.gapAlerted = true;
       }
     }
@@ -726,10 +796,11 @@ export async function groupSafety(ctx, now = Date.now()) {
     const sweep = trip.sweepId ? ctx.members.get(trip.sweepId) : null;
     if (sweep && riders.includes(sweep)) {
       for (const m of riders) {
-        if (m === sweep || sweep.progress - m.progress < 300) continue;
+        const behind = estimated.get(sweep) - estimated.get(m);
+        if (m === sweep || behind < 300) continue;
         await raiseAlert(
           trip.id,
-          { type: "GAP", key: "sweep", message: `${m.name} is behind the sweep (${sweep.name})`, data: { behindSweepMeters: Math.round(sweep.progress - m.progress) } },
+          { type: "GAP", key: "sweep", message: `${m.name} is behind the sweep (${sweep.name})`, data: { behindSweepMeters: Math.round(behind) } },
           m,
           captain,
         );

@@ -29,10 +29,13 @@ export function cumulative(line) {
 }
 
 /** Project p onto the polyline: { distance from line, along (m from start), index } */
-// `prefer` (same as the server): where the route passes the same place more than once (out-and-
-// back road, loop ride ending at the start), choose between passes within `slack` m of the
-// nearest: { first: true } → the earliest; { from, reach } → carry on from progress `from`
-// (going back costs what it goes back, more than `reach` ahead costs the excess).
+// `prefer` (same as the server, see server/src/utils/geo.js): where the route passes the same
+// place more than once (out-and-back road, loop ride ending at the start, a hairpin's legs side
+// by side), each pass (a dip in p's distance along the route) within `slack` m of the nearest is
+// scored: its distance from p, metres of implausible progress (back beyond `tolerance` of
+// `from`, or more than `reach` ahead), 1 km if it runs against `heading`, and a tenth of its
+// distance from `expect`. Lowest score wins.
+//   { first: true, heading? } a first fix (expected at the start); { from, reach, expect?, heading? }
 export function project(p, line, cum, window = null, prefer = null) {
   let best = { distance: Infinity, along: 0, index: 0 };
   if (!line?.length) return best;
@@ -60,28 +63,42 @@ export function project(p, line, cum, window = null, prefer = null) {
   }
   if (!prefer || !Number.isFinite(best.distance)) return best;
 
-  // Passes = runs of consecutive segments about as close as the nearest, each represented by
-  // its nearest point; at an out-and-back's tip the two legs overlap, so near-ties go by cost.
+  const tolerance = prefer.tolerance ?? 15;
+  const reach = prefer.reach ?? Infinity;
+  const expect = prefer.first ? 0 : (prefer.expect ?? prefer.from);
+  const heading = Number.isFinite(prefer.heading) ? prefer.heading : null;
+  const against = (i) => {
+    const dir = deg(Math.atan2(X(line[i + 1][1]) - X(line[i][1]), Y(line[i + 1][0]) - Y(line[i][0])));
+    return Math.abs(((heading - dir + 540) % 360) - 180) > 120;
+  };
+  const score = (c) =>
+    c.distance +
+    0.1 * Math.abs(c.along - expect) +
+    (prefer.first ? 0 : Math.max(0, prefer.from - tolerance - c.along) + Math.max(0, c.along - prefer.from - reach)) +
+    (heading != null && against(c.index) ? 1000 : 0);
+  // Passes = the dips in p's distance along the route (segments about as close as the nearest
+  // that no neighbour beats): a hairpin's two legs are separate passes even when every segment
+  // between them is near too; over the same road the way out and back tie, and both count.
   const limit = best.distance + (prefer.slack ?? 50);
-  const cost = prefer.first
-    ? (along) => along
-    : (along) => Math.max(0, prefer.from - along) + Math.max(0, along - prefer.from - (prefer.reach ?? Infinity));
-  const nearer = (a, b) => a.distance < b.distance - 1 || (a.distance <= b.distance + 1 && cost(a.along) < cost(b.along));
   let pick = null;
-  let run = null;
-  let prev = -2;
+  let prev = null;
+  let cur = null;
+  const consider = (next) => {
+    if (cur && !(prev && prev.distance < cur.distance - 0.01) && !(next && next.distance < cur.distance - 0.01)) {
+      if (!pick || score(cur) < score(pick)) pick = cur;
+    }
+    prev = cur;
+    cur = next;
+  };
   for (let i = 0; i < line.length - 1; i++) {
-    if (skip(i)) continue;
-    measure(i);
-    if (segD > limit) continue;
-    const c = { distance: segD, along: segAlong, index: i };
-    if (i !== prev + 1) {
-      if (run && (!pick || cost(run.along) < cost(pick.along))) pick = run;
-      run = c;
-    } else if (nearer(c, run)) run = c;
-    prev = i;
+    let next = null;
+    if (!skip(i)) {
+      measure(i);
+      if (segD <= limit) next = { distance: segD, along: segAlong, index: i };
+    }
+    consider(next);
   }
-  if (run && (!pick || cost(run.along) < cost(pick.along))) pick = run;
+  consider(null);
   return pick;
 }
 
@@ -122,8 +139,9 @@ export function detectTurns(line, cum = cumulative(line)) {
   return turns;
 }
 
+/** Headline for a turn: a routing-engine maneuver brings its own words (utils/guidance.js). */
 export const turnText = (t) =>
-  t.type === "slight" ? `Keep ${t.side}` : t.type === "sharp" ? `Sharp ${t.side}` : `Turn ${t.side}`;
+  t.short ?? (t.type === "slight" ? `Keep ${t.side}` : t.type === "sharp" ? `Sharp ${t.side}` : `Turn ${t.side}`);
 
 /** Web-Mercator tile containing a point. */
 export function tileOf(lat, lng, z) {

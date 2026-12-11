@@ -11,3 +11,6 @@ coverage/
 .vscode/
 .idea/
 __pycache__/
+
+# field test output (server/fieldtest/run.js)
+server/fieldtest/results/

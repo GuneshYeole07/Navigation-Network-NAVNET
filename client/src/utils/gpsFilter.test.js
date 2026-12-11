@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GpsFilter } from "./gpsFilter";
+import { GpsFilter, trustedHeading } from "./gpsFilter";
 import track from "./__fixtures__/gps-track.json";
 import turns from "./__fixtures__/gps-turns.json";
 import turnsDoppler from "./__fixtures__/gps-turns-doppler.json";
@@ -109,5 +109,30 @@ describe("live GPS filter", () => {
     const bad = g.push({ lat: 18.6, lng: 73.9, accuracy: 900, timestamp: 6000 });
     expect(bad.used).toBe(false);
     expect(dist(bad.lat, bad.lng, 18.5, 73.8)).toBeLessThan(100);
+  });
+
+  it("drops a stale fix the phone hands back again (same spot, seconds later, while moving)", () => {
+    const g = new GpsFilter();
+    for (let i = 0; i < 6; i++) g.push({ lat: 18.53, lng: 73.88 + i * 0.0001, accuracy: 8, timestamp: i * 1000 });
+    const repeat = { lat: 18.53, lng: 73.88 + 5 * 0.0001, accuracy: 8 };
+    expect(g.push({ ...repeat, timestamp: 9000 })).toBeNull(); // the rider is 40 m further on by now
+    // Parked, the same coordinates again are just the same place: still reported.
+    const p = new GpsFilter();
+    for (let i = 0; i < 6; i++) p.push({ lat: 18.53, lng: 73.88, accuracy: 8, timestamp: i * 1000 });
+    expect(p.push({ lat: 18.53, lng: 73.88, accuracy: 8, timestamp: 9000 })).not.toBeNull();
+  });
+});
+
+describe("which headings to trust", () => {
+  it("the phone's own course (Doppler) from walking pace up", () => {
+    expect(trustedHeading({ heading: 90, speed: 5, raw: { heading: 90, speed: 5 } })).toBe(90);
+    expect(trustedHeading({ heading: 90, speed: 2, raw: { heading: 90, speed: 2 } })).toBeNull();
+  });
+
+  it("a heading worked out from positions only at real speed (GPS wander looks like movement)", () => {
+    expect(trustedHeading({ heading: 200, speed: 18, raw: { heading: null, speed: null } })).toBeNull();
+    expect(trustedHeading({ heading: 200, speed: 40, raw: {} })).toBe(200);
+    expect(trustedHeading({ speed: 40 })).toBeNull();
+    expect(trustedHeading(null)).toBeNull();
   });
 });

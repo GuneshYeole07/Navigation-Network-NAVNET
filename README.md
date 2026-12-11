@@ -65,6 +65,13 @@ The app works without it (those panels just don't appear). See `analytics/README
 - **Android battery guide**: one-time card telling riders how to stop Android killing tracking (Unrestricted battery, Allow all the time, Autostart on Xiaomi/Oppo/Vivo/Realme).
 - **Scales**: 300 riders in one trip, with dead zones and dropped connections, all positions delivered to the admin's map, p95 63 ms (see `analytics/loadtest/results`).
 
+### Turn-by-turn guidance
+
+- **Real junctions, with road names.** The route comes with the routing engine's own turn-by-turn steps (OSRM or OpenRouteService), stored with the trip. The ride screen and the voice give real maneuvers, not every bend in the road: "In 300 metres, turn left onto Karve Road, then keep right", roundabout exits, ramps, forks, the end of the road. When you set off it tells you which way to head ("Head south-west on Tilak Road").
+- **Timed by speed.** The first cue comes about 25 s before the junction and "Turn left now" about 6 s before, walking or on the expressway. Two turns close together are said as one cue.
+- **Arrival time that learns how the group rides.** It's the plan's own time for each stretch of road, scaled by how the rider has been doing against the plan. Town streets and open road are learnt separately, so a slow start through city traffic doesn't make the highway ahead look slow. Red lights and traffic count; a tea break doesn't.
+- **Field-tested on real roads.** `server/fieldtest` replays group rides on nine real routes around Pune through the app's own code, with realistic phone GPS, and scores everything against where each rider really was (see docs/TESTING.md).
+
 ### Automations with n8n
 
 `integrations/n8n` has a ready-to-import n8n workflow: when a rider hits SOS or the safety monitor sees a possible crash, n8n WhatsApps their emergency contact, SMSes the ride captain and posts to a Telegram group with the location; when a trip ends, it posts the summary and logs the ride in Google Sheets. NavNet sends signed webhooks (`N8N_WEBHOOK_URL`), with retries.
@@ -96,7 +103,7 @@ Before leaving (on Wi-Fi), tap **Download offline map** on the trip screen. NavN
 **Analytics:** Python, FastAPI, pandas, NumPy, scikit-learn, SQLAlchemy, pytest
 
 **Maps:** MapLibre GL vector maps from OpenFreeMap (free, no API key, light + dark styles), optional self-hosted Protomaps tiles served by the API, OpenStreetMap raster as an automatic fallback, Esri satellite view (online only). Routing: OSRM (FOSSGIS car/bike/foot servers) / OpenRouteService. Search: Nominatim + Photon (proxied server-side)
-**Testing:** Vitest, Supertest, socket.io-client (105 server + 30 client tests), pytest (34 analytics tests) + two Playwright end-to-end tests: a two-browser run (66 checks, including a full offline drill) and a three-phone group ride (33 checks)
+**Testing:** Vitest, Supertest, socket.io-client (144 server + 60 client tests), pytest (34 analytics tests), two Playwright end-to-end tests (a two-browser run with 66 checks, including a full offline drill, and a three-phone group ride with 33 checks) and a field test that replays group rides on nine real Pune routes
 
 ---
 
@@ -126,6 +133,8 @@ npm run dev
 ```
 
 Open **http://localhost:5173**.
+
+Updating an existing install? After pulling new code, run `npm run db:deploy` again to apply new migrations (for example, the one that stores each trip's turn-by-turn steps).
 
 Changing `schema.prisma` later? Inside `server/`, run `npx prisma migrate dev --name what-changed` to write a new migration (always pass `--name`, or Prisma stops and asks for one).
 

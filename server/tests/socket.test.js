@@ -65,7 +65,8 @@ describe("real-time convoy", () => {
 
   it("broadcasts location with derived progress, ETA and status", async () => {
     const got = next(adminSock, "member:location");
-    const ack = await emit(riderSock, "location:update", { tripId, lat: 18.5308, lng: 73.8775, speed: 40, battery: 90 });
+    // A fix taken 15 s ago (GPS time), so the next test can be 10 s of riding later.
+    const ack = await emit(riderSock, "location:update", { tripId, lat: 18.5308, lng: 73.8775, speed: 40, battery: 90, recordedAt: Date.now() - 15000 });
     expect(ack.ok).toBe(true);
     const m = await got;
     expect(m.status).toBe("MOVING");
@@ -79,7 +80,10 @@ describe("real-time convoy", () => {
     await new Promise((r) => setTimeout(r, 1100)); // per-socket 1 s throttle
     const alert = next(adminSock, "alert:new");
     const notice = next(riderSock, "notification");
-    await emit(riderSock, "location:update", { tripId, lat: 18.5308, lng: 73.8875, speed: 95, battery: 90 });
+    // Two fixes 11 s apart (GPS time) above the limit: held, not a one-fix spike.
+    await emit(riderSock, "location:update", { tripId, lat: 18.5308, lng: 73.8835, speed: 95, battery: 90, recordedAt: Date.now() - 11000 });
+    await new Promise((r) => setTimeout(r, 1100));
+    await emit(riderSock, "location:update", { tripId, lat: 18.5308, lng: 73.8875, speed: 95, battery: 90, recordedAt: Date.now() });
     expect((await alert).type).toBe("OVERSPEED");
     expect((await notice).message).toMatch(/Slow down/);
   });
@@ -128,6 +132,21 @@ describe("real-time convoy", () => {
   });
 });
 
+describe("destination pinned off the road", () => {
+  // The road ends at a car park; the fort the organiser pinned is 600 m up a footpath.
+  const ctx = { line: [[18.5, 73.8], [18.51, 73.8]], trip: { destLat: 18.5154, destLng: 73.8 } };
+
+  it("counts the end of the road and the pin, whichever is nearer", () => {
+    expect(live.distanceToDestination(ctx, [18.51, 73.8])).toBeLessThan(1); // parked at the end of the road
+    expect(live.distanceToDestination(ctx, [18.5154, 73.8])).toBeLessThan(1); // walked up to the fort
+    expect(live.distanceToDestination(ctx, [18.505, 73.8])).toBeCloseTo(556, -1); // halfway up the road
+  });
+
+  it("uses the pin when the trip has no routed road", () => {
+    expect(live.distanceToDestination({ trip: ctx.trip }, [18.51, 73.8])).toBeCloseTo(600, -1);
+  });
+});
+
 describe("wrong-direction window", () => {
   it("flags a rider who reverses along the route", async () => {
     // Fresh rider positioned mid-route, then moved 600 m back toward the start.
@@ -145,6 +164,26 @@ describe("wrong-direction window", () => {
     });
     await emit(s, "location:update", { tripId, lat: 18.5308, lng: 73.9, speed: 30 });
     expect((await alert).userName).toBe("Bharat");
+    s.close();
+  });
+
+  it("not for a rider on another road 200 m away riding back (a missed turn, coming back)", async () => {
+    // The same moves as above, 200 m north of the route: not on the planned road at all.
+    const r3 = (await request(app).post("/api/auth/register").send({ name: "Chetan", email: "wrongway@t.dev", password: "Passw0rd" })).body.data;
+    await request(app).post("/api/trips/join").set(auth(r3.token)).send({ groupCode: "SOCK-RIDE", password: "secret1" });
+    const s = await connect(r3.token);
+    await emit(s, "trip:join", { tripId });
+    const wrongWay = [];
+    const h = (a) => a.type === "WRONG_DIRECTION" && a.userName === "Chetan" && wrongWay.push(a);
+    adminSock.on("alert:new", h);
+    await emit(s, "location:update", { tripId, lat: 18.5326, lng: 73.9, speed: 30 });
+    await new Promise((r) => setTimeout(r, 1100));
+    await emit(s, "location:update", { tripId, lat: 18.5326, lng: 73.906, speed: 30 });
+    await new Promise((r) => setTimeout(r, 1100));
+    await emit(s, "location:update", { tripId, lat: 18.5326, lng: 73.9, speed: 30 });
+    await new Promise((r) => setTimeout(r, 500));
+    adminSock.off("alert:new", h);
+    expect(wrongWay).toHaveLength(0);
     s.close();
   });
 });

@@ -41,6 +41,14 @@ const RIDER_NOTICE = {
   LOW_BATTERY: "Battery below 20%. Consider charging to stay tracked.",
 };
 
+const OVERSPEED_SUSTAINED_MS = 10000;
+/**
+ * "Wrong way" is riding the planned road backwards, so it needs the rider on that road. On
+ * another road 200 m away (a missed turn, a service road) the nearest point of the route can be
+ * a later bend, and coming back from it would look like riding backwards.
+ */
+export const WRONG_WAY_ON_ROUTE_M = 60;
+
 export function resetCooldowns() {
   cooldowns.clear();
 }
@@ -84,17 +92,25 @@ export function evaluateLocation(trip, m) {
     m.offRouteStreak = 0;
   }
 
+  // Over the limit for 10 s or more (at least two fixes): one fix's speed can be a GPS spike
+  // (multipath in town, a phone without Doppler speed working it out from jumpy positions).
   if (m.speed > trip.speedLimitKmh) {
-    out.push({
-      type: "OVERSPEED",
-      message: `${m.name} is at ${Math.round(m.speed)} km/h (limit ${trip.speedLimitKmh})`,
-      data: { speed: Math.round(m.speed), limit: trip.speedLimitKmh },
-    });
+    const at = m.lastFixAt ?? Date.now();
+    m.overSince ??= at;
+    if (at - m.overSince >= OVERSPEED_SUSTAINED_MS) {
+      out.push({
+        type: "OVERSPEED",
+        message: `${m.name} is at ${Math.round(m.speed)} km/h (limit ${trip.speedLimitKmh})`,
+        data: { speed: Math.round(m.speed), limit: trip.speedLimitKmh },
+      });
+    }
+  } else {
+    m.overSince = null;
   }
 
   if (
     m.speed > 5 &&
-    m.distanceFromRoute <= cfg.offRouteMeters &&
+    m.distanceFromRoute <= WRONG_WAY_ON_ROUTE_M &&
     (m.recentMax ?? m.maxProgress) - m.progress > cfg.wrongDirectionMeters
   ) {
     out.push({

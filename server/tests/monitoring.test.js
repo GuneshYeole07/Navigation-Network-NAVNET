@@ -28,8 +28,22 @@ describe("monitoring rules", () => {
     expect(types(evaluateLocation(trip, m))).toContain("OFF_ROUTE");
   });
 
-  it("flags overspeed above the trip limit", () => {
-    expect(types(evaluateLocation(trip, member({ speed: 75 })))).toContain("OVERSPEED");
+  it("flags overspeed held for 10 s (two fixes) above the trip limit", () => {
+    const m = member({ speed: 75, lastFixAt: 1_000_000 });
+    expect(types(evaluateLocation(trip, m))).not.toContain("OVERSPEED");
+    m.lastFixAt += 4000;
+    expect(types(evaluateLocation(trip, m))).not.toContain("OVERSPEED");
+    m.lastFixAt += 6000;
+    expect(types(evaluateLocation(trip, m))).toContain("OVERSPEED");
+  });
+
+  it("a one-fix speed spike (GPS glitch) is not overspeed", () => {
+    const m = member({ speed: 95, lastFixAt: 1_000_000 });
+    expect(types(evaluateLocation(trip, m))).not.toContain("OVERSPEED");
+    Object.assign(m, { speed: 45, lastFixAt: 1_003_000 });
+    expect(types(evaluateLocation(trip, m))).not.toContain("OVERSPEED");
+    Object.assign(m, { speed: 95, lastFixAt: 1_012_000 });
+    expect(types(evaluateLocation(trip, m))).not.toContain("OVERSPEED");
   });
 
   it("flags wrong direction when progress drops within the recent window", () => {

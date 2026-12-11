@@ -154,6 +154,32 @@ describe("a real group ride", () => {
     expect((await together).spreadMeters).toBeLessThan(250);
   });
 
+  it("gap alert: not for a rider whose phone is just quiet while riding up; once, not every sweep", async () => {
+    await move(S1, 1950);
+    await move(S2, 1450, 50); // 50 km/h, catching up
+    await move(A, 2050, 0); // the leader waits
+    const gaps = [];
+    const onAlert = (a) => a.type === "GAP" && /Diya/.test(a.message) && gaps.push(a);
+    A.on("alert:new", onAlert);
+    // Half a minute later nothing new from Diya (battery saver sends every 15-30 s): at 50 km/h
+    // she's about caught up, not 600 m behind.
+    resetCooldowns();
+    await sweep(Date.now() + 30_000);
+    await wait(300);
+    expect(gaps).toHaveLength(0);
+    // Right now she is 600 m behind: told once…
+    resetCooldowns();
+    await sweep();
+    await wait(300);
+    expect(gaps).toHaveLength(1);
+    // …and not again at the next sweep while the gap stays the same.
+    resetCooldowns();
+    await sweep();
+    await wait(300);
+    expect(gaps).toHaveLength(1);
+    A.off("alert:new", onAlert);
+  });
+
   it("everyone past the junction → 'all took the turn' (with sweep)", async () => {
     for (const s of [A, S1, S2]) await emit(s, "location:update", { tripId, lat: at(2300)[0], lng: at(2300)[1], speed: 25 });
     await wait(1100);

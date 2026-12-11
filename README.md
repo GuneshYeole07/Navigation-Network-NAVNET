@@ -80,6 +80,10 @@ The app works without it (those panels just don't appear). See `analytics/README
 
 `client/android` is the same app wrapped with Capacitor. It keeps GPS running with the screen locked and shows the next turn, km to go and arrival time on the lock screen. Build the APK with the **Android app** GitHub Action (no Android Studio needed); see docs/DEPLOYMENT.md.
 
+### iPhone app
+
+`client/ios` is the same app for iPhone (Capacitor, Swift Package Manager). It keeps sharing the rider's location with the screen locked. Building it needs a Mac with Xcode; the **iPhone app** GitHub Action checks that it compiles on every change. Until then, iPhone riders can use the web app (Safari → Share → Add to Home Screen). See docs/DEPLOYMENT.md.
+
 ### Group riding (captain mode)
 
 Admin → **Group Monitoring Panel** → **Ride** opens the same phone screen riders use, with a captain bar on top. Before leaving: **Roll call** shows who is at the start, **Ready check** asks everyone "Ready to roll?". On the road: if anyone drops more than the gap limit (default 1.5 km for bikes) behind, the captain's phone speaks an alert; the rider sees "Group is ahead — catch up". Riders tap **Stop** to request fuel/food/rest; the captain drops a **meet pin**, everyone is guided there, the headcount fills in, and a **Leaving in 10:00** countdown runs on every phone.
@@ -237,7 +241,8 @@ Navigation-Network-NAVNET/
 │   │   ├── utils/             Formatting, constants, geo helpers
 │   │   ├── routes/            AppRoutes, ProtectedRoute (role-based)
 │   │   └── assets/
-│   └── android/               Capacitor Android app (APK built by .github/workflows/android.yml)
+│   ├── android/               Capacitor Android app (APK built by .github/workflows/android.yml)
+│   └── ios/                   Capacitor iPhone app (open in Xcode; build check in .github/workflows/ios.yml)
 ├── server/                    Express + Socket.IO API
 │   ├── prisma/                schema.prisma, migrations/ (npm run db:deploy), seed.js
 │   ├── src/
@@ -260,7 +265,7 @@ Navigation-Network-NAVNET/
 ├── integrations/n8n/          Ready-to-import n8n workflow for SOS / crash / trip webhooks
 ├── e2e/                       Playwright end-to-end tests: run_e2e.py (two browsers), group_ride.py (three phones)
 ├── docs/                      Architecture, API, database, deployment, testing, screenshots, demo video
-├── Dockerfile, docker-compose.yml, render.yaml (Render blueprint), .github/workflows/ (CI, Android APK)
+├── Dockerfile, docker-compose.yml, render.yaml (Render blueprint), .github/workflows/ (CI, Android APK, iPhone build check)
 ```
 
 Folder-by-folder reasoning lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#folder-structure).

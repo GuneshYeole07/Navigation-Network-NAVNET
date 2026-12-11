@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { LocalNotifications } from "@capacitor/local-notifications";
-import { isNativeApp } from "./platform";
+import { platform } from "./platform";
 import { turnText } from "../utils/geo";
 import { formatClock, formatDistance } from "../utils/format";
 
@@ -44,7 +44,8 @@ export function describeNav(nav, trip) {
 
 /**
  * Keeps an ongoing "next turn" notification on the lock screen while riding (Android app only),
- * like Google Maps. Updates at most every 3 s, and only when the text changes.
+ * like Google Maps. Updates at most every 3 s, and only when the text changes. Not on iPhone:
+ * there each update would be a new banner; the iPhone equivalent is a Live Activity.
  */
 export function useLockScreenNav({ nav, trip, active, extra }) {
   const last = useRef({ text: "", at: 0 });
@@ -53,7 +54,7 @@ export function useLockScreenNav({ nav, trip, active, extra }) {
   const body = extra ? `${extra} · ${info?.body}` : info?.body;
 
   useEffect(() => {
-    if (!isNativeApp) return;
+    if (platform !== "android") return;
     if (!title) {
       if (last.current.text) LocalNotifications.cancel({ notifications: [{ id: NOTIFICATION_ID }] }).catch(() => {});
       last.current = { text: "", at: 0 };
@@ -73,7 +74,7 @@ export function useLockScreenNav({ nav, trip, active, extra }) {
   // Remove it when leaving the ride screen.
   useEffect(
     () => () => {
-      if (isNativeApp) LocalNotifications.cancel({ notifications: [{ id: NOTIFICATION_ID }] }).catch(() => {});
+      if (platform === "android") LocalNotifications.cancel({ notifications: [{ id: NOTIFICATION_ID }] }).catch(() => {});
     },
     [],
   );

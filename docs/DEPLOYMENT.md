@@ -37,7 +37,27 @@ npm run android:open      # opens Android Studio → press Run with the phone pl
 
 On the phone, allow **Location** and **Notifications**. Lock-screen navigation appears once a trip is started. For testing without deploying, the HTTPS tunnel address works as `VITE_API_URL` (rebuild when it changes).
 
-iPhone: needs a Mac with Xcode and an Apple Developer account (Live Activities); until then iPhone riders use the web app.
+## iPhone app
+
+`client/ios` is the same app for iPhone (Capacitor). Building it needs a Mac with Xcode 16 or later. Until then, iPhone riders can use the web app: open your NavNet address in Safari → **Share → Add to Home Screen**, and keep NavNet open with the screen on while riding (Safari pauses a website's GPS when the screen locks).
+
+**Build and run on your iPhone (on the Mac):**
+```bash
+cd client
+npm install
+VITE_API_URL=https://your-navnet.onrender.com npm run ios:sync
+npm run ios:open          # opens Xcode
+```
+1. In Xcode, select the **App** target → **Signing & Capabilities** → **Team**: sign in with your Apple ID (a free one works).
+2. If Xcode says the bundle identifier isn't available, change `com.navnet.app` to something unique, e.g. `com.yourname.navnet`.
+3. Plug in the iPhone, pick it at the top of Xcode and press **Run**. The first time, turn on **Settings → Privacy & Security → Developer Mode** on the iPhone, and trust your developer profile in **Settings → General → VPN & Device Management**.
+4. In the app, allow **Location** (choose **Always** to keep sharing with the screen locked) and **Notifications**.
+
+With a free Apple ID the app runs for 7 days, then Xcode installs it again. A paid Apple Developer account ($99/year) lasts a year and allows TestFlight and the App Store.
+
+On iPhone, voice directions and the map work while NavNet is open, and the rider's location keeps going to the group with the screen locked. The next turn on the lock screen is Android-only for now (on iPhone it needs a Live Activity).
+
+The **iPhone app** GitHub Action builds `client/ios` for the iOS Simulator on every change to `client/`, so you know it still compiles without a Mac.
 
 ## Your own map tiles (optional, recommended before launch)
 

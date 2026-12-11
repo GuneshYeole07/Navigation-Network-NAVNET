@@ -1,0 +1,33 @@
+# Checks that the NavNet iPhone app (client/ios, Capacitor) still builds. Needs no Apple account:
+# it builds for the iOS Simulator without code signing. To run it on a real iPhone you need a Mac
+# with Xcode (docs/DEPLOYMENT.md → iPhone app).
+name: iPhone app
+on:
+  workflow_dispatch:
+  push:
+    paths: ["client/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["client/**", ".github/workflows/ios.yml"]
+
+jobs:
+  simulator-build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: client/package-lock.json }
+
+      - name: Build the web app into the iPhone project
+        working-directory: client
+        run: |
+          npm ci
+          npm run build
+          npx cap sync ios
+
+      - name: Build for the iOS Simulator (no signing)
+        working-directory: client/ios/App
+        run: |
+          xcodebuild -version
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -quiet CODE_SIGNING_ALLOWED=NO build

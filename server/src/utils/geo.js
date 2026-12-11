@@ -45,40 +45,76 @@ export function polylineLength(line) {
  * Uses a local equirectangular projection per segment — accurate to well under
  * a metre at convoy scales, and far cheaper than true geodesic projection.
  * Returns { distance: metres from line, along: metres from line start, index: segment }.
+ *
+ * Optional along-route `window` ({ min, max }): ignore far-away parts of a route that loops
+ * back near itself, so progress doesn't "teleport" between legs.
+ *
+ * Optional `prefer`: where the route goes past the same place more than once (an out-and-back
+ * road, a loop ride that ends where it starts, switchbacks), every pass within `slack` metres
+ * (default 50) of the nearest one is a candidate, and the lowest-cost pass wins:
+ *   { first: true }  the earliest pass: a rider's first fix is the start of their ride.
+ *   { from, reach }  carrying on from progress `from`: going backwards costs the distance
+ *                    gone back, getting more than `reach` metres ahead costs the excess.
+ * Without it, the nearest point wins (a road shared both ways is a tie, and the earlier
+ * pass would always win it, even for a rider on the way back).
  */
-export function projectOnLine(p, line, cum = cumulativeDistances(line), window = null) {
+export function projectOnLine(p, line, cum = cumulativeDistances(line), window = null, prefer = null) {
   if (!line || line.length === 0) return { distance: Infinity, along: 0, index: 0 };
   if (line.length === 1) return { distance: haversine(p, line[0]), along: 0, index: 0 };
 
-  let best = { distance: Infinity, along: 0, index: 0 };
   const cosLat = Math.cos(toRad(p[0]));
   const mx = (lng) => toRad(lng) * cosLat * R;
   const my = (lat) => toRad(lat) * R;
   const px = mx(p[1]);
   const py = my(p[0]);
-
-  for (let i = 0; i < line.length - 1; i++) {
-    // Optional along-route window: lets callers ignore far-away parts of a route that
-    // loops back near itself, so progress doesn't "teleport" between legs.
-    if (window && (cum[i + 1] < window.min || cum[i] > window.max)) continue;
+  const skip = (i) => window && (cum[i + 1] < window.min || cum[i] > window.max);
+  // Closest point on segment i → (segD, segAlong). No allocation: this runs per segment per fix.
+  let segD = 0;
+  let segAlong = 0;
+  const measure = (i) => {
     const ax = mx(line[i][1]);
     const ay = my(line[i][0]);
-    const bx = mx(line[i + 1][1]);
-    const by = my(line[i + 1][0]);
-    const dx = bx - ax;
-    const dy = by - ay;
+    const dx = mx(line[i + 1][1]) - ax;
+    const dy = my(line[i + 1][0]) - ay;
     const len2 = dx * dx + dy * dy;
-    let t = len2 === 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / len2;
-    t = Math.max(0, Math.min(1, t));
-    const cx = ax + t * dx;
-    const cy = ay + t * dy;
-    const d = Math.hypot(px - cx, py - cy);
-    if (d < best.distance) {
-      const segLen = cum[i + 1] - cum[i];
-      best = { distance: d, along: cum[i] + t * segLen, index: i };
-    }
+    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+    segD = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+    segAlong = cum[i] + t * (cum[i + 1] - cum[i]);
+  };
+
+  let best = { distance: Infinity, along: 0, index: 0 };
+  for (let i = 0; i < line.length - 1; i++) {
+    if (skip(i)) continue;
+    measure(i);
+    if (segD < best.distance) best = { distance: segD, along: segAlong, index: i };
   }
-  return best;
+  if (!prefer || !Number.isFinite(best.distance)) return best;
+
+  // Passes = runs of consecutive segments about as close as the nearest; each is represented
+  // by its own nearest point, so the position along the chosen pass stays exact. At the tip
+  // of an out-and-back the way out and the way back are neighbouring segments on top of each
+  // other: equally near (within 1 m), so there the cost decides too.
+  const limit = best.distance + (prefer.slack ?? 50);
+  const cost = prefer.first
+    ? (along) => along
+    : (along) => Math.max(0, prefer.from - along) + Math.max(0, along - prefer.from - (prefer.reach ?? Infinity));
+  const nearer = (a, b) => a.distance < b.distance - 1 || (a.distance <= b.distance + 1 && cost(a.along) < cost(b.along));
+  let pick = null;
+  let run = null;
+  let prev = -2;
+  for (let i = 0; i < line.length - 1; i++) {
+    if (skip(i)) continue;
+    measure(i);
+    if (segD > limit) continue;
+    const c = { distance: segD, along: segAlong, index: i };
+    if (i !== prev + 1) {
+      if (run && (!pick || cost(run.along) < cost(pick.along))) pick = run;
+      run = c;
+    } else if (nearer(c, run)) run = c;
+    prev = i;
+  }
+  if (run && (!pick || cost(run.along) < cost(pick.along))) pick = run;
+  return pick;
 }
 
 /** Point at a given distance along a polyline (used by the simulator and seeding). */

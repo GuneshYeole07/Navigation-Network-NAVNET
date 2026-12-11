@@ -24,9 +24,9 @@ cd server
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/navnet_test npx prisma db push
 
 # run
-npm test                 # server: 95 tests
-npm test --prefix ../client   # client: 25 tests
-cd ../analytics && python -m pytest   # Python: 32 tests
+npm test                 # server: 105 tests
+npm test --prefix ../client   # client: 30 tests
+cd ../analytics && python -m pytest   # Python: 34 tests
 npm run test:watch       # server watch mode
 ```
 

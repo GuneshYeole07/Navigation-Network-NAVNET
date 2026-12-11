@@ -29,7 +29,11 @@ export function cumulative(line) {
 }
 
 /** Project p onto the polyline: { distance from line, along (m from start), index } */
-export function project(p, line, cum, window = null) {
+// `prefer` (same as the server): where the route passes the same place more than once (out-and-
+// back road, loop ride ending at the start), choose between passes within `slack` m of the
+// nearest: { first: true } → the earliest; { from, reach } → carry on from progress `from`
+// (going back costs what it goes back, more than `reach` ahead costs the excess).
+export function project(p, line, cum, window = null, prefer = null) {
   let best = { distance: Infinity, along: 0, index: 0 };
   if (!line?.length) return best;
   const cosLat = Math.cos(rad(p[0]));
@@ -37,16 +41,48 @@ export function project(p, line, cum, window = null) {
   const Y = (lat) => rad(lat) * R;
   const px = X(p[1]);
   const py = Y(p[0]);
-  for (let i = 0; i < line.length - 1; i++) {
-    if (window && (cum[i + 1] < window.min || cum[i] > window.max)) continue;
+  const skip = (i) => window && (cum[i + 1] < window.min || cum[i] > window.max);
+  // Closest point on segment i → (segD, segAlong), without allocating (runs per segment per fix).
+  let segD = 0;
+  let segAlong = 0;
+  const measure = (i) => {
     const ax = X(line[i][1]), ay = Y(line[i][0]), bx = X(line[i + 1][1]), by = Y(line[i + 1][0]);
     const dx = bx - ax, dy = by - ay;
     const len2 = dx * dx + dy * dy;
     const t = len2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
-    const d = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-    if (d < best.distance) best = { distance: d, along: cum[i] + t * (cum[i + 1] - cum[i]), index: i };
+    segD = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+    segAlong = cum[i] + t * (cum[i + 1] - cum[i]);
+  };
+  for (let i = 0; i < line.length - 1; i++) {
+    if (skip(i)) continue;
+    measure(i);
+    if (segD < best.distance) best = { distance: segD, along: segAlong, index: i };
   }
-  return best;
+  if (!prefer || !Number.isFinite(best.distance)) return best;
+
+  // Passes = runs of consecutive segments about as close as the nearest, each represented by
+  // its nearest point; at an out-and-back's tip the two legs overlap, so near-ties go by cost.
+  const limit = best.distance + (prefer.slack ?? 50);
+  const cost = prefer.first
+    ? (along) => along
+    : (along) => Math.max(0, prefer.from - along) + Math.max(0, along - prefer.from - (prefer.reach ?? Infinity));
+  const nearer = (a, b) => a.distance < b.distance - 1 || (a.distance <= b.distance + 1 && cost(a.along) < cost(b.along));
+  let pick = null;
+  let run = null;
+  let prev = -2;
+  for (let i = 0; i < line.length - 1; i++) {
+    if (skip(i)) continue;
+    measure(i);
+    if (segD > limit) continue;
+    const c = { distance: segD, along: segAlong, index: i };
+    if (i !== prev + 1) {
+      if (run && (!pick || cost(run.along) < cost(pick.along))) pick = run;
+      run = c;
+    } else if (nearer(c, run)) run = c;
+    prev = i;
+  }
+  if (run && (!pick || cost(run.along) < cost(pick.along))) pick = run;
+  return pick;
 }
 
 export function pointAlong(line, m, cum) {

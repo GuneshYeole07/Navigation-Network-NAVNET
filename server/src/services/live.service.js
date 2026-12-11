@@ -399,10 +399,9 @@ export async function processBatch(tripId, userId, points) {
   const newest = keep[keep.length - 1];
   let result = null;
   if (newest && (!m.lastFixAt || newest.fixAt > m.lastFixAt)) {
-    // Already stored above: just move the rider on the live map.
-    result = await processLocation(tripId, userId, newest, { persist: false });
-    // Live state still needs saving (progress / arrival / checkpoints) for restarts.
-    m.lastPersistAt = 0;
+    // Already stored above, but the rider's state (progress, arrival, checkpoints passed in
+    // the dead zone) is saved now: the phone may go quiet right after, e.g. arrived and closed.
+    result = await processLocation(tripId, userId, newest, { stored: true });
   }
   return { stored: keep.length, received: points.length, live: result };
 }
@@ -443,7 +442,11 @@ export function fixTime(recordedAt, now = Date.now()) {
 
 const MAX_PLAUSIBLE_KMH = 300;
 
-export async function processLocation(tripId, userId, p, { persist = true } = {}) {
+/**
+ * `stored`: the fix is already saved as a LocationPing (uploaded in a dead-zone batch), so it
+ * isn't inserted again, but the rider's state is saved at once instead of on the throttle.
+ */
+export async function processLocation(tripId, userId, p, { stored = false } = {}) {
   const ctx = await getContext(tripId);
   const { trip } = ctx;
   if (trip.status === "COMPLETED" || trip.status === "CANCELLED") {
@@ -459,7 +462,7 @@ export async function processLocation(tripId, userId, p, { persist = true } = {}
   // Older than what we already show (arrived late / out of order): keep it for the track,
   // but don't move the rider backwards on everyone's map.
   if (m.lastFixAt && fixAt < m.lastFixAt - 1000) {
-    if (persist) await prisma.locationPing.create({ data: pingRow(tripId, userId, p, p.speed ?? null, fixAt) });
+    if (!stored) await prisma.locationPing.create({ data: pingRow(tripId, userId, p, p.speed ?? null, fixAt) });
     return { member: serializeMember(ctx, m, now), events: [], alerts: [], ctx, ignored: "out-of-order" };
   }
 
@@ -491,14 +494,18 @@ export async function processLocation(tripId, userId, p, { persist = true } = {}
   }
   speed = Math.min(Math.max(speed, 0), 400);
 
-  // Progress along route, preferring the neighbourhood of the last known progress.
+  // Progress along route, searched near the last known progress. Where the road goes past
+  // the same place twice (out-and-back, a loop ride ending at the start), the rider carries
+  // on from where they were (no further than ~180 km/h allows) instead of jumping to the
+  // other pass; their very first fix is the start of their ride, so the earliest pass.
   const hadPos = m.lat != null;
   const prevProgress = m.progress;
-  let proj = hadPos
-    ? projectOnLine(pos, ctx.line, ctx.cum, { min: m.progress - 3000, max: m.progress + 15000 })
-    : projectOnLine(pos, ctx.line, ctx.cum);
+  const prefer = hadPos
+    ? { from: m.progress, reach: dtFix != null && dtFix > 0 ? Math.max(1000, dtFix * 50) : Infinity }
+    : { first: true };
+  let proj = projectOnLine(pos, ctx.line, ctx.cum, hadPos ? { min: m.progress - 3000, max: m.progress + 15000 } : null, prefer);
   if (proj.distance > cfg.offRouteMeters) {
-    const global = projectOnLine(pos, ctx.line, ctx.cum);
+    const global = projectOnLine(pos, ctx.line, ctx.cum, null, prefer);
     if (global.distance < proj.distance) proj = global;
   }
 
@@ -534,8 +541,9 @@ export async function processLocation(tripId, userId, p, { persist = true } = {}
 
   const events = [];
 
-  // Arrival
-  if (!m.arrivedAt && haversine(pos, [trip.destLat, trip.destLng]) <= cfg.arrivalMeters) {
+  // Arrival. On a loop ride the destination is also the start: it only counts once the
+  // rider has ridden at least half the route.
+  if (!m.arrivedAt && m.maxProgress >= ctx.total / 2 && haversine(pos, [trip.destLat, trip.destLng]) <= cfg.arrivalMeters) {
     m.arrivedAt = now;
     m.progress = ctx.total;
     m.maxProgress = ctx.total;
@@ -563,11 +571,11 @@ export async function processLocation(tripId, userId, p, { persist = true } = {}
     }
   }
 
-  // Persist on a throttle (or immediately for meaningful events)
-  if (persist && (events.length || now - m.lastPersistAt >= cfg.pingPersistSeconds * 1000)) {
+  // Persist on a throttle (or immediately for meaningful events and dead-zone uploads)
+  if (stored || events.length || now - m.lastPersistAt >= cfg.pingPersistSeconds * 1000) {
     m.lastPersistAt = now;
     await prisma.$transaction([
-      prisma.locationPing.create({ data: pingRow(tripId, userId, p, speed, fixAt) }),
+      ...(stored ? [] : [prisma.locationPing.create({ data: pingRow(tripId, userId, p, speed, fixAt) })]),
       prisma.tripMember.update({
         where: { tripId_userId: { tripId, userId } },
         data: {

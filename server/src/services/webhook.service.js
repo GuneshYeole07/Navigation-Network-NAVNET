@@ -26,6 +26,20 @@ const urls = () =>
 
 export const webhooksEnabled = () => urls().length > 0;
 
+/** Setup mistakes worth a warning at startup (the URLs themselves aren't logged: n8n's hold a token). */
+export function webhookWarnings() {
+  const list = urls();
+  if (!list.length) return [];
+  const out = [];
+  if (!env.webhookSecret) {
+    out.push("N8N_WEBHOOK_URL is set but N8N_WEBHOOK_SECRET is empty: webhooks go out unsigned, so the receiver can't tell them from forgeries.");
+  }
+  if (env.isProd && list.some((u) => !/^https:\/\//i.test(u))) {
+    out.push("A webhook URL isn't https: SOS and crash alerts carry riders' emergency cards (phone, medical notes), so use https.");
+  }
+  return out;
+}
+
 export function sign(body, secret = env.webhookSecret) {
   return `sha256=${crypto.createHmac("sha256", secret || "").update(body).digest("hex")}`;
 }

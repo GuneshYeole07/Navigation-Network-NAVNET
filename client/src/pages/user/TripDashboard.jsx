@@ -132,7 +132,7 @@ export default function TripDashboard() {
   const offline = !connected;
 
   // On-device navigation from GPS alone (works with no network).
-  const nav = useRideNav(trip, position);
+  const nav = useRideNav(trip, position, me);
   const smartEta = useSmartEta(id, { active: trip?.status === "ACTIVE", online: connected });
   // Android app: next turn on the lock screen while the trip is on.
   useLockScreenNav({ nav, trip, active: !!trip && trip.status === "ACTIVE" && sharing });

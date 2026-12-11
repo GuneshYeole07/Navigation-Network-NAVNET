@@ -57,9 +57,10 @@ The app works without it (those panels just don't appear). See `analytics/README
 ### Tracking you can rely on
 
 - **Every fix is filtered on the phone** before it's shown or sent: GPS jumps (signal bouncing off buildings) are dropped, real U-turns and sharp bends are followed immediately (using the phone's own speed + heading), and a phone that hands back an old cached position can't teleport anyone.
-- **No signal ≠ lost data.** Positions recorded in a dead zone are saved on the phone (up to 2,000) and uploaded in one go when signal returns (`location:batch`), with the phone's own timestamps, so the stored track has no gap. The ride screen shows "No signal, N saved" and "uploaded" when it's back.
+- **No signal ≠ lost data.** Positions recorded in a dead zone are saved on the phone (up to 2,000) and uploaded in one go when signal returns (`location:batch`), with the phone's own timestamps, so the stored track has no gap; checkpoints passed and an arrival in the dead zone are saved for the report. The ride screen shows "No signal, N saved" and "uploaded" when it's back.
 - **Stale dots are labelled.** After 20 s without a fix, a rider's dot fades and shows "45s ago"; a dashed "ghost" marker shows where they probably are now (carried along the route at their last speed, for up to 2 min / 2 km).
 - **The server double-checks**: device timestamps (clamped), late fixes never move a rider backwards, impossible jumps (> 300 km/h) are ignored unless the next fixes agree.
+- **Loop and out-and-back rides**: where the road goes past the same place twice, riders are followed along the leg they're actually on, so riding home counts as progress (not "wrong way"), and nobody "arrives" at the start of a ride that ends where it starts.
 - **Parked riders stay "live"**: the Android app reports every fix (no distance filter), and a stopped phone re-confirms its position every 20 s.
 - **Android battery guide**: one-time card telling riders how to stop Android killing tracking (Unrestricted battery, Allow all the time, Autostart on Xiaomi/Oppo/Vivo/Realme).
 - **Scales**: 300 riders in one trip, with dead zones and dropped connections, all positions delivered to the admin's map, p95 63 ms (see `analytics/loadtest/results`).
@@ -95,7 +96,7 @@ Before leaving (on Wi-Fi), tap **Download offline map** on the trip screen. NavN
 **Analytics:** Python, FastAPI, pandas, NumPy, scikit-learn, SQLAlchemy, pytest
 
 **Maps:** MapLibre GL vector maps from OpenFreeMap (free, no API key, light + dark styles), optional self-hosted Protomaps tiles served by the API, OpenStreetMap raster as an automatic fallback, Esri satellite view (online only). Routing: OSRM (FOSSGIS car/bike/foot servers) / OpenRouteService. Search: Nominatim + Photon (proxied server-side)
-**Testing:** Vitest, Supertest, socket.io-client (84 server + 10 client tests) + two Playwright end-to-end tests: a two-browser run (66 checks, including a full offline drill) and a three-phone group ride (33 checks)
+**Testing:** Vitest, Supertest, socket.io-client (105 server + 30 client tests), pytest (34 analytics tests) + two Playwright end-to-end tests: a two-browser run (66 checks, including a full offline drill) and a three-phone group ride (33 checks)
 
 ---
 
@@ -105,8 +106,8 @@ Before leaving (on Wi-Fi), tap **Download offline map** on the trip screen. NavN
 
 ```bash
 # 1. Install
-git clone https://github.com/GuneshYeole07/navnet.git
-cd navnet
+git clone https://github.com/GuneshYeole07/Navigation-Network-NAVNET.git
+cd Navigation-Network-NAVNET
 npm install            # root helper (concurrently)
 npm run install:all    # server + client
 
@@ -117,7 +118,7 @@ cp client/.env.example client/.env
 
 # 3. Database
 createdb navnet                         # or: docker compose up -d db
-npm run db:migrate -- --name init       # creates tables (prisma migrate dev)
+npm run db:deploy                       # creates the tables (applies server/prisma/migrations)
 npm run db:seed                         # demo users, communities, trips
 
 # 4. Run (API on :5000, web on :5173)
@@ -125,6 +126,8 @@ npm run dev
 ```
 
 Open **http://localhost:5173**.
+
+Changing `schema.prisma` later? Inside `server/`, run `npx prisma migrate dev --name what-changed` to write a new migration (always pass `--name`, or Prisma stops and asks for one).
 
 ### Demo accounts (from the seed)
 
@@ -207,26 +210,27 @@ docker compose exec app npm run db:seed
 ## Project structure
 
 ```
-navnet/
+Navigation-Network-NAVNET/
 ├── client/                    React + Vite app
-│   └── src/
-│       ├── components/        Reusable UI
-│       │   ├── ui/            Primitives: Field, Modal, Milestone, Skeleton, StatusPill…
-│       │   ├── map/           BaseMap + mapStyles.js (map styles, offline cache), gl.jsx (MapLibre wrapper), RouteLayer, MemberMarkers, PlaceSearch, icons
-│       │   ├── chat/          ChatPanel (group + admin↔member private)
-│       │   ├── trip/          SosButton, ConvoyStats, MemberTable, AlertFeed, AnnouncementBanner
-│       │   ├── community/     CommunityCard
-│       │   └── layout/        LiveShell (map-first desktop/mobile layout), PanelTabs
-│       ├── pages/             Route screens: Landing, auth/, user/, admin/, TripReport
-│       ├── layouts/           AppLayout (header + content)
-│       ├── hooks/             useTripLive, useChat, useGeolocation, useMediaQuery, useNow…
-│       ├── context/           AuthContext, SocketContext, ThemeContext
-│       ├── services/          Axios API clients per domain
-│       ├── utils/             Formatting, constants, geo helpers
-│       ├── routes/            AppRoutes, ProtectedRoute (role-based)
-│       └── assets/
+│   ├── src/
+│   │   ├── components/        Reusable UI
+│   │   │   ├── ui/            Primitives: Field, Modal, Milestone, Skeleton, StatusPill…
+│   │   │   ├── map/           BaseMap + mapStyles.js (map styles, offline cache), gl.jsx (MapLibre wrapper), RouteLayer, MemberMarkers, PlaceSearch, icons
+│   │   │   ├── chat/          ChatPanel (group + admin↔member private)
+│   │   │   ├── trip/          SosButton, ConvoyStats, MemberTable, AlertFeed, AnnouncementBanner
+│   │   │   ├── community/     CommunityCard
+│   │   │   └── layout/        LiveShell (map-first desktop/mobile layout), PanelTabs
+│   │   ├── pages/             Route screens: Landing, auth/, user/, admin/, TripReport
+│   │   ├── layouts/           AppLayout (header + content)
+│   │   ├── hooks/             useTripLive, useChat, useGeolocation, useMediaQuery, useNow…
+│   │   ├── context/           AuthContext, SocketContext, ThemeContext
+│   │   ├── services/          Axios API clients per domain
+│   │   ├── utils/             Formatting, constants, geo helpers
+│   │   ├── routes/            AppRoutes, ProtectedRoute (role-based)
+│   │   └── assets/
+│   └── android/               Capacitor Android app (APK built by .github/workflows/android.yml)
 ├── server/                    Express + Socket.IO API
-│   ├── prisma/                schema.prisma, seed.js (migrations created on first migrate)
+│   ├── prisma/                schema.prisma, migrations/ (npm run db:deploy), seed.js
 │   ├── src/
 │   │   ├── config/            Typed env loading, fail-fast on missing secrets
 │   │   ├── controllers/       Thin HTTP handlers → services
@@ -242,9 +246,12 @@ navnet/
 │   │   └── server.js          HTTP + Socket.IO bootstrap, graceful shutdown
 │   ├── scripts/simulate.js    Convoy simulator for demos
 │   └── tests/                 Unit + API + Socket.IO integration tests
-├── e2e/run_e2e.py             Two-browser end-to-end test (Playwright)
-├── docs/                      Architecture, API, database, deployment, testing
-├── Dockerfile, docker-compose.yml, .github/workflows/ci.yml
+├── analytics/                 Python FastAPI service: ride insights, learned ETA, GPS cleaning,
+│                              safety monitor (crash / unusual movement), load tester, pytest suite
+├── integrations/n8n/          Ready-to-import n8n workflow for SOS / crash / trip webhooks
+├── e2e/                       Playwright end-to-end tests: run_e2e.py (two browsers), group_ride.py (three phones)
+├── docs/                      Architecture, API, database, deployment, testing, screenshots, demo video
+├── Dockerfile, docker-compose.yml, render.yaml (Render blueprint), .github/workflows/ (CI, Android APK)
 ```
 
 Folder-by-folder reasoning lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#folder-structure).
@@ -276,4 +283,4 @@ Folder-by-folder reasoning lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#
 
 ## License
 
-MIT
+[MIT](LICENSE)

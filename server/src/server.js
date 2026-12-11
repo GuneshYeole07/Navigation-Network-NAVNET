@@ -4,6 +4,7 @@ import { createApp } from "./app.js";
 import { initSocket } from "./socket/index.js";
 import { disconnectDb } from "./database/prisma.js";
 import { hasActiveTrips, stopSweeper } from "./services/live.service.js";
+import { webhookWarnings } from "./services/webhook.service.js";
 
 const app = createApp();
 const server = http.createServer(app);
@@ -11,6 +12,7 @@ const io = initSocket(server);
 
 server.listen(env.port, () => {
   console.log(`🚦 NavNet API listening on http://localhost:${env.port} (${env.nodeEnv})`);
+  for (const w of webhookWarnings()) console.warn(`⚠️  ${w}`);
 });
 
 // Free hosting (Render) puts a service to sleep after 15 min without requests. The Python

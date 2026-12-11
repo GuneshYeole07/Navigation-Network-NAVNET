@@ -30,6 +30,12 @@ const tripListSelect = {
 
 // ─────────────────────────── Create ───────────────────────────
 
+function validSteps(steps, points) {
+  if (!Array.isArray(steps) || !steps.length) return undefined;
+  const ok = steps.every((s, i) => s.index < points && (i === 0 || s.index >= steps[i - 1].index));
+  return ok ? steps : undefined;
+}
+
 export async function createTrip(adminId, input) {
   if (input.communityId) {
     const c = await prisma.community.findUnique({ where: { id: input.communityId } });
@@ -75,6 +81,8 @@ export async function createTrip(adminId, input) {
       routeDistance: route.distance,
       routeDuration: route.duration,
       routeProvider: route.provider || "osrm",
+      // Steps must sit on this geometry, in order (a stale preview's steps are dropped).
+      routeSteps: validSteps(route.steps, route.geometry.length),
       maxMembers: input.maxMembers,
       vehicleType: input.vehicleType,
       speedLimitKmh: input.speedLimitKmh,

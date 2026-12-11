@@ -5,6 +5,7 @@ import { io as ioc } from "socket.io-client";
 import { createApp } from "../src/app.js";
 import { initSocket } from "../src/socket/index.js";
 import { prisma } from "../src/database/prisma.js";
+import * as live from "../src/services/live.service.js";
 import { clearAll, stopSweeper, sweep } from "../src/services/live.service.js";
 import { resetCooldowns } from "../src/services/monitoring.service.js";
 import { resetDb, tripInput } from "./helpers.js";
@@ -64,7 +65,8 @@ describe("real-time convoy", () => {
 
   it("broadcasts location with derived progress, ETA and status", async () => {
     const got = next(adminSock, "member:location");
-    const ack = await emit(riderSock, "location:update", { tripId, lat: 18.5308, lng: 73.8775, speed: 40, battery: 90 });
+    // A fix taken 15 s ago (GPS time), so the next test can be 10 s of riding later.
+    const ack = await emit(riderSock, "location:update", { tripId, lat: 18.5308, lng: 73.8775, speed: 40, battery: 90, recordedAt: Date.now() - 15000 });
     expect(ack.ok).toBe(true);
     const m = await got;
     expect(m.status).toBe("MOVING");
@@ -78,7 +80,10 @@ describe("real-time convoy", () => {
     await new Promise((r) => setTimeout(r, 1100)); // per-socket 1 s throttle
     const alert = next(adminSock, "alert:new");
     const notice = next(riderSock, "notification");
-    await emit(riderSock, "location:update", { tripId, lat: 18.5308, lng: 73.8875, speed: 95, battery: 90 });
+    // Two fixes 11 s apart (GPS time) above the limit: held, not a one-fix spike.
+    await emit(riderSock, "location:update", { tripId, lat: 18.5308, lng: 73.8835, speed: 95, battery: 90, recordedAt: Date.now() - 11000 });
+    await new Promise((r) => setTimeout(r, 1100));
+    await emit(riderSock, "location:update", { tripId, lat: 18.5308, lng: 73.8875, speed: 95, battery: 90, recordedAt: Date.now() });
     expect((await alert).type).toBe("OVERSPEED");
     expect((await notice).message).toMatch(/Slow down/);
   });
@@ -127,6 +132,21 @@ describe("real-time convoy", () => {
   });
 });
 
+describe("destination pinned off the road", () => {
+  // The road ends at a car park; the fort the organiser pinned is 600 m up a footpath.
+  const ctx = { line: [[18.5, 73.8], [18.51, 73.8]], trip: { destLat: 18.5154, destLng: 73.8 } };
+
+  it("counts the end of the road and the pin, whichever is nearer", () => {
+    expect(live.distanceToDestination(ctx, [18.51, 73.8])).toBeLessThan(1); // parked at the end of the road
+    expect(live.distanceToDestination(ctx, [18.5154, 73.8])).toBeLessThan(1); // walked up to the fort
+    expect(live.distanceToDestination(ctx, [18.505, 73.8])).toBeCloseTo(556, -1); // halfway up the road
+  });
+
+  it("uses the pin when the trip has no routed road", () => {
+    expect(live.distanceToDestination({ trip: ctx.trip }, [18.51, 73.8])).toBeCloseTo(600, -1);
+  });
+});
+
 describe("wrong-direction window", () => {
   it("flags a rider who reverses along the route", async () => {
     // Fresh rider positioned mid-route, then moved 600 m back toward the start.
@@ -144,6 +164,26 @@ describe("wrong-direction window", () => {
     });
     await emit(s, "location:update", { tripId, lat: 18.5308, lng: 73.9, speed: 30 });
     expect((await alert).userName).toBe("Bharat");
+    s.close();
+  });
+
+  it("not for a rider on another road 200 m away riding back (a missed turn, coming back)", async () => {
+    // The same moves as above, 200 m north of the route: not on the planned road at all.
+    const r3 = (await request(app).post("/api/auth/register").send({ name: "Chetan", email: "wrongway@t.dev", password: "Passw0rd" })).body.data;
+    await request(app).post("/api/trips/join").set(auth(r3.token)).send({ groupCode: "SOCK-RIDE", password: "secret1" });
+    const s = await connect(r3.token);
+    await emit(s, "trip:join", { tripId });
+    const wrongWay = [];
+    const h = (a) => a.type === "WRONG_DIRECTION" && a.userName === "Chetan" && wrongWay.push(a);
+    adminSock.on("alert:new", h);
+    await emit(s, "location:update", { tripId, lat: 18.5326, lng: 73.9, speed: 30 });
+    await new Promise((r) => setTimeout(r, 1100));
+    await emit(s, "location:update", { tripId, lat: 18.5326, lng: 73.906, speed: 30 });
+    await new Promise((r) => setTimeout(r, 1100));
+    await emit(s, "location:update", { tripId, lat: 18.5326, lng: 73.9, speed: 30 });
+    await new Promise((r) => setTimeout(r, 500));
+    adminSock.off("alert:new", h);
+    expect(wrongWay).toHaveLength(0);
     s.close();
   });
 });
@@ -229,12 +269,121 @@ describe("tracking accuracy", () => {
     s.close();
   });
 
+  it("saves arrival and checkpoints reached in a dead zone, for the report", async () => {
+    const { r, s } = await newRider("Gita", "g7@t.dev");
+    const t0 = Date.now() - 700_000;
+    // Last live fix before the dead zone, west of the Fuel checkpoint (lng 73.8975).
+    expect((await emit(s, "location:update", { tripId, lat: 18.5308, lng: 73.88, speed: 45, accuracy: 6, recordedAt: t0 })).ok).toBe(true);
+    // No signal from there to the destination (lng 73.9475): one fix every 5 s at ~45 km/h.
+    const points = [];
+    for (let i = 1, lng = 73.8806; lng < 73.9475; i++, lng += 0.0006) {
+      points.push({ lat: 18.5308, lng, speed: 45, accuracy: 6, recordedAt: t0 + i * 5000 });
+    }
+    points.push({ lat: 18.5308, lng: 73.9475, speed: 0, accuracy: 6, recordedAt: t0 + (points.length + 1) * 5000 });
+    const arrived = next(adminSock, "member:arrived");
+    expect((await emit(s, "location:batch", { tripId, points })).ok).toBe(true);
+    expect((await arrived).userId).toBe(r.user.id);
+    // Saved, not just shown live: the rider may close the app at the destination.
+    const member = await prisma.tripMember.findUnique({ where: { tripId_userId: { tripId, userId: r.user.id } } });
+    expect(member.arrivedAt).not.toBeNull();
+    expect(member.lastLng).toBeCloseTo(73.9475, 4);
+    const visits = await prisma.checkpointVisit.findMany({ where: { tripId, userId: r.user.id } });
+    expect(visits).toHaveLength(1);
+    // The newest fix is stored once (by the batch), not twice.
+    expect(await prisma.locationPing.count({ where: { tripId, userId: r.user.id } })).toBe(points.length + 1);
+    s.close();
+  });
+
   it("rejects an oversized batch", async () => {
     const { s } = await newRider("Farid", "f6@t.dev");
     const points = Array.from({ length: 501 }, () => ({ lat: 18.53, lng: 73.9 }));
     const ack = await emit(s, "location:batch", { tripId, points });
     expect(ack.ok).toBe(false);
     s.close();
+  });
+});
+
+describe("loop ride (ends where it starts)", () => {
+  let loopId;
+  // Out and back on a divided road: the way back runs 20 m north of the way out.
+  const out = Array.from({ length: 11 }, (_, i) => [18.5308, 73.8475 + i * 0.005]);
+  const back = Array.from({ length: 11 }, (_, i) => [18.53098, 73.8975 - i * 0.005]);
+  beforeAll(async () => {
+    loopId = (
+      await request(app)
+        .post("/api/trips")
+        .set(auth(admin.token))
+        .send(
+          tripInput({
+            groupCode: "LOOP-RIDE",
+            destination: { name: "Back at the start", lat: 18.53098, lng: 73.8475 },
+            waypoints: [{ name: "Turnaround", lat: 18.5308, lng: 73.8975 }],
+            checkpoints: [],
+            route: { geometry: [...out, ...back], distance: 10600, duration: 900, provider: "test" },
+          }),
+        )
+    ).body.data.id;
+    await emit(adminSock, "trip:join", { tripId: loopId });
+  });
+
+  it("riders waiting at the start haven't arrived; they arrive when they're back", async () => {
+    const r = (await request(app).post("/api/auth/register").send({ name: "Hari", email: "h8@t.dev", password: "Passw0rd" })).body.data;
+    await request(app).post("/api/trips/join").set(auth(r.token)).send({ groupCode: "LOOP-RIDE", password: "secret1" });
+    const s = await connect(r.token);
+    await emit(s, "trip:join", { tripId: loopId });
+    // Waiting at the start, a few metres nearer the far carriageway (the way back).
+    const t0 = Date.now() - 1_000_000;
+    const first = await emit(s, "location:update", { tripId: loopId, lat: 18.53095, lng: 73.8476, speed: 0, accuracy: 8, recordedAt: t0 });
+    expect(first.ok).toBe(true);
+    expect(first.data.member.status).not.toBe("ARRIVED");
+    expect(first.data.member.progressPercent).toBeLessThan(5);
+    await request(app).patch(`/api/trips/${loopId}/status`).set(auth(admin.token)).send({ action: "start" });
+    // The whole loop in a dead zone, uploaded at the end: one fix every 10 s at ~38 km/h.
+    const ride = [...out.slice(1), ...back].flatMap((p, i, all) =>
+      i === 0 ? [p] : [1, 2, 3, 4, 5].map((k) => [all[i - 1][0] + ((p[0] - all[i - 1][0]) * k) / 5, all[i - 1][1] + ((p[1] - all[i - 1][1]) * k) / 5]),
+    );
+    const points = ride.map(([lat, lng], i) => ({ lat, lng, speed: 38, accuracy: 6, recordedAt: t0 + (i + 1) * 10_000 }));
+    const arrived = next(adminSock, "member:arrived");
+    expect((await emit(s, "location:batch", { tripId: loopId, points })).ok).toBe(true);
+    expect((await arrived).userId).toBe(r.user.id);
+    s.close();
+  });
+
+  it("out and back on one road: the way home is progress, not riding backwards", async () => {
+    // Same road both ways, so the way back has exactly the way out's geometry.
+    const road = Array.from({ length: 11 }, (_, i) => [18.5308, 73.8475 + i * 0.005]);
+    const id = (
+      await request(app)
+        .post("/api/trips")
+        .set(auth(admin.token))
+        .send(
+          tripInput({
+            groupCode: "BACK-RIDE",
+            destination: { name: "Home", lat: 18.5308, lng: 73.8475 },
+            waypoints: [{ name: "Turnaround", lat: 18.5308, lng: 73.8975 }],
+            checkpoints: [],
+            route: { geometry: [...road, ...road.slice(0, -1).reverse()], distance: 10600, duration: 900, provider: "test" },
+          }),
+        )
+    ).body.data.id;
+    const r = (await request(app).post("/api/auth/register").send({ name: "Isha", email: "i9@t.dev", password: "Passw0rd" })).body.data;
+    await request(app).post("/api/trips/join").set(auth(r.token)).send({ groupCode: "BACK-RIDE", password: "secret1" });
+    await request(app).patch(`/api/trips/${id}/status`).set(auth(admin.token)).send({ action: "start" });
+    // ~265 m between fixes at ~40 km/h, out to the turnaround and home again.
+    const lngs = [...Array.from({ length: 21 }, (_, i) => 73.8475 + i * 0.0025), ...Array.from({ length: 20 }, (_, i) => 73.895 - i * 0.0025)];
+    const t0 = Date.now() - 1_000_000;
+    let last = -1;
+    const alerts = [];
+    for (const [i, lng] of lngs.entries()) {
+      const res = await live.processLocation(id, r.user.id, { lat: 18.5308, lng, speed: 40, accuracy: 6, recordedAt: t0 + i * 24_000 });
+      alerts.push(...res.alerts.map((a) => a.type));
+      if (i < lngs.length - 1) expect(res.member.arrivedAt, `fix ${i}`).toBeNull();
+      expect(res.member.progress, `fix ${i}`).toBeGreaterThanOrEqual(last);
+      last = res.member.progress;
+    }
+    expect(alerts).not.toContain("WRONG_DIRECTION");
+    const member = await prisma.tripMember.findUnique({ where: { tripId_userId: { tripId: id, userId: r.user.id } } });
+    expect(member.arrivedAt).not.toBeNull();
   });
 });
 
@@ -365,6 +514,17 @@ describe("webhooks for automation (n8n)", () => {
     await new Promise((r) => flaky.close(r));
     expect(ok).toBe(true);
     expect(calls).toBe(3);
+  });
+
+  it("warns at startup about unsigned or plain-http webhooks, without logging the URL", async () => {
+    const { webhookWarnings } = await import("../src/services/webhook.service.js");
+    expect(webhookWarnings()).toEqual([]); // signed, and not production
+    const saved = { webhookSecret: env.webhookSecret, isProd: env.isProd };
+    Object.assign(env, { webhookSecret: "", isProd: true });
+    const warnings = webhookWarnings();
+    Object.assign(env, saved);
+    expect(warnings).toHaveLength(2);
+    expect(warnings.join(" ")).not.toContain("127.0.0.1"); // n8n URLs hold a token
   });
 
   it("sends trip.ended with the ride summary", async () => {

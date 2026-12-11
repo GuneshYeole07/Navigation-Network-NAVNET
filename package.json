@@ -10,6 +10,7 @@
     "start": "npm start --prefix server",
     "test": "npm test --prefix server && npm test --prefix client",
     "db:migrate": "npm run db:migrate --prefix server",
+    "db:deploy": "npm run db:deploy --prefix server",
     "db:seed": "npm run db:seed --prefix server",
     "simulate": "npm run simulate --prefix server"
   },

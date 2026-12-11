@@ -24,9 +24,9 @@ cd server
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/navnet_test npx prisma db push
 
 # run
-npm test                 # server: 95 tests
-npm test --prefix ../client   # client: 25 tests
-cd ../analytics && python -m pytest   # Python: 32 tests
+npm test                 # server: 105 tests
+npm test --prefix ../client   # client: 30 tests
+cd ../analytics && python -m pytest   # Python: 34 tests
 npm run test:watch       # server watch mode
 ```
 
@@ -58,6 +58,26 @@ SHOTS=shots python e2e/group_ride.py  # also saves a screenshot of each moment
 ```
 
 Three phone-sized browsers ride an L-shaped route: the **captain** (admin riding), **Aarav**, and **Diya** (battery at 18%). 33 checks: emergency card, roll call, ready check, gap alert + "catch up" banner, push-to-talk voice auto-play, stop request, meet pin guidance, headcount + departure countdown, turn cleared, nearby fuel (stub Overpass), SOS to nearest friend with emergency card, battery saver, expenses, ride summary card. Map tiles and Overpass are served by a local stub on :8099, so it needs no internet.
+
+## Field test on real roads
+
+`server/fieldtest/` replays group rides on nine real routes around Pune through the app's own code: the server's live tracking, alerts and ETA, and each phone's navigation (GPS filter, on-device navigation, spoken turn cues, offline buffer and batch upload). It runs on a virtual clock (a 3-hour ride replays in seconds) and scores everything against where each rider really was.
+
+```bash
+cd server
+node fieldtest/run.js                  # all nine routes, about a minute
+node fieldtest/run.js sinhagad walk    # just some of them
+NODE_USE_ENV_PROXY=1 node fieldtest/routes.js --refresh   # optional: fetch the routes again (they're cached in fieldtest/cache)
+```
+
+It needs PostgreSQL. It uses the database `navnet_field`, which is wiped and migrated on every run; set `FIELD_DATABASE_URL` to use another one.
+
+- **Roads** (`routes.js`, `cache/`): real OSRM routes from the FOSSGIS servers, with their turn-by-turn steps. They cover Pune city streets to Sinhagad's ghat hairpins, the Mumbai–Pune Expressway (with a tunnel), 120 km on NH48 to Mahabaleshwar, out and back to Lavasa, a loop through Khadakwasla and Sinhagad, Tamhini's forest curves, a city grid, a bicycle ride and a walk.
+- **Riders** (`motion.js`): six per route, each at their own pace. Speed comes from the road: town or open-road cruise speed, slowing for curves (a hairpin can't be taken at 60), red lights in town, and a 10-minute tea stop. Riders keep left. Incidents: a detour into a fuel pump, a missed turn and U-turn, a rider turning back to help a friend, a phone that dies.
+- **Phones** (`gnss.js`, `phone.js`): GPS error like real phones. Error drifts slowly and is worse in the city and under forest. Multipath bursts come with over-confident accuracy figures. Tunnels drop fixes, and some phones hand back a stale position. There are wild Wi-Fi fixes and a phone clock 45 s off. Mobile dead zones, battery saver (sending every 15–30 s) and the ride screen's own send timing are modelled.
+- **Scored per rider:** progress error (server and phone), arrival time and any false arrival, ETA error by time still to go (also against riding time with the long breaks ahead left out, since no ETA can know about a tea stop), every alert (right or false, and how late), checkpoints, and turn cues. For cues it checks whether each was at a real junction, whether every junction was announced, and how many seconds before. It also counts uploads refused and the server's time per fix.
+
+`results/last.json` keeps the full run (tracks, cues, alerts) for digging into a failure.
 
 ## Load + failure test
 

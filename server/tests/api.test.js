@@ -228,3 +228,41 @@ describe("token separation", () => {
     expect((await request(app).get("/api/auth/me").set(auth(inv.token))).status).toBe(401);
   });
 });
+
+describe("turn-by-turn steps from the route preview", () => {
+  // The route as the admin previewed it (OSRM): a straight road with a left turn at vertex 2.
+  const geometry = [
+    [18.5308, 73.8475],
+    [18.5308, 73.8575],
+    [18.5308, 73.8675],
+    [18.5408, 73.8675],
+  ];
+  const route = (steps) => ({ geometry, distance: 3200, duration: 300, provider: "osrm", steps });
+  const steps = [
+    { index: 0, duration: 120, type: "depart", modifier: "right", name: "Karve Road" },
+    { index: 2, duration: 180, type: "turn", modifier: "left", name: "Laxmi Road" },
+  ];
+
+  it("are stored with the trip and reach the riders placed on the route", async () => {
+    const a = (await register({ name: "Step Admin", email: "stepa@t.dev", password: "Passw0rd", role: "ADMIN", adminCode: "TEST-ADMIN-CODE" })).body.data;
+    const r = (await register({ name: "Step Rider", email: "stepr@t.dev", password: "Passw0rd" })).body.data;
+    const t = (await request(app).post("/api/trips").set(auth(a.token)).send(tripInput({ groupCode: "STEPS-1", route: route(steps) }))).body.data;
+    expect((await prisma.trip.findUnique({ where: { id: t.id } })).routeSteps).toEqual(steps);
+    await request(app).post("/api/trips/join").set(auth(r.token)).send({ groupCode: "STEPS-1", password: "secret1" });
+    const snap = (await request(app).get(`/api/trips/${t.id}`).set(auth(r.token))).body.data;
+    expect(snap.trip.routeSteps).toHaveLength(2);
+    expect(snap.trip.routeSteps[1]).toMatchObject({ type: "turn", modifier: "left", name: "Laxmi Road", duration: 180 });
+    expect(snap.trip.routeSteps[1].along).toBeCloseTo(2110, -1); // 2 × ~1055 m along the road
+    // ETA before anyone has ridden: the plan, 300 s for the whole route.
+    expect(snap.members[0].etaSeconds ?? 300).toBeLessThanOrEqual(300);
+  });
+
+  it("steps that don't fit the geometry (a stale preview) are dropped, not trusted", async () => {
+    const a = (await register({ name: "Stale Admin", email: "stale@t.dev", password: "Passw0rd", role: "ADMIN", adminCode: "TEST-ADMIN-CODE" })).body.data;
+    const bad = [{ index: 9, duration: 10, type: "turn", modifier: "left" }];
+    const t = (await request(app).post("/api/trips").set(auth(a.token)).send(tripInput({ groupCode: "STEPS-2", route: route(bad) }))).body.data;
+    expect((await prisma.trip.findUnique({ where: { id: t.id } })).routeSteps).toBeNull();
+    const huge = await request(app).post("/api/trips").set(auth(a.token)).send(tripInput({ groupCode: "STEPS-3", route: route([{ index: 0, duration: 1, type: "x".repeat(40) }]) }));
+    expect(huge.status).toBe(400);
+  });
+});

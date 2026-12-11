@@ -1,4 +1,4 @@
-import { ArrowUp, ArrowUpLeft, ArrowUpRight, ChevronLeft, CloudOff, CloudUpload, CornerUpLeft, CornerUpRight, Flag, Route } from "lucide-react";
+import { ArrowUp, ArrowUpLeft, ArrowUpRight, ChevronLeft, CircleArrowOutUpLeft, CloudOff, CloudUpload, CornerUpLeft, CornerUpRight, Flag, Merge, Route, Split, Undo2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { turnText } from "../../utils/geo";
 import { formatClock, formatDistance } from "../../utils/format";
@@ -8,7 +8,12 @@ const TURN_ICON = {
   slight: { left: ArrowUpLeft, right: ArrowUpRight },
   turn: { left: CornerUpLeft, right: CornerUpRight },
   sharp: { left: CornerUpLeft, right: CornerUpRight },
+  fork: { left: ArrowUpLeft, right: ArrowUpRight },
+  ramp: { left: ArrowUpLeft, right: ArrowUpRight },
+  merge: { left: Merge, right: Merge },
 };
+const turnIcon = (t) =>
+  t.type === "uturn" ? Undo2 : t.type === "roundabout" ? CircleArrowOutUpLeft : t.type === "fork" && !t.side ? Split : TURN_ICON[t.type]?.[t.side] || ArrowUp;
 
 /**
  * Glanceable top strip for riding: the next manoeuvre in big type, km to go and ETA.
@@ -40,9 +45,10 @@ export default function NavStrip({ nav, trip, offline, savedAt, sharing, backTo 
     sub = "Head back to the green line";
     tone = "bg-signal text-white";
   } else if (nav.nextTurn && nav.nextTurn.distance < 3000) {
-    Icon = TURN_ICON[nav.nextTurn.type][nav.nextTurn.side];
+    Icon = turnIcon(nav.nextTurn);
     headline = `${turnText(nav.nextTurn)} in ${formatDistance(Math.round(nav.nextTurn.distance / 10) * 10)}`;
-    if (nav.nextCheckpoint) sub = `Then ${nav.nextCheckpoint.name} in ${formatDistance(nav.nextCheckpoint.distance)}`;
+    if (nav.nextTurn.detail) sub = nav.nextTurn.detail.charAt(0).toUpperCase() + nav.nextTurn.detail.slice(1);
+    else if (nav.nextCheckpoint) sub = `Then ${nav.nextCheckpoint.name} in ${formatDistance(nav.nextCheckpoint.distance)}`;
   } else if (nav.nextCheckpoint) {
     headline = `${formatDistance(nav.nextCheckpoint.distance)} to ${nav.nextCheckpoint.name}`;
     sub = `${CHECKPOINT_CATEGORIES[nav.nextCheckpoint.category]?.label ?? "Checkpoint"}${nav.nextTurn ? ` · next turn in ${formatDistance(nav.nextTurn.distance)}` : ""}`;

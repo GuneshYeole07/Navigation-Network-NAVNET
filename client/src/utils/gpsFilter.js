@@ -49,6 +49,18 @@ function haversine(lat1, lng1, lat2, lng2) {
   return 2 * R_EARTH * Math.asin(Math.sqrt(Math.min(1, a)));
 }
 
+/**
+ * The direction of travel `p` (a filtered position) is heading, when it can be trusted: from the
+ * phone's own GNSS (Doppler) when moving; worked out from positions alone only at 25 km/h or
+ * more, since a parked phone without Doppler shows phantom speeds of 10–20 km/h, pointing
+ * anywhere (field test: heading error 95th percentile > 100° below 15 km/h on such phones).
+ */
+export function trustedHeading(p) {
+  if (!p || !Number.isFinite(p.heading)) return null;
+  const doppler = Number.isFinite(p.raw?.heading) && Number.isFinite(p.raw?.speed);
+  return (p.speed ?? 0) >= (doppler ? 3 : 25) ? p.heading : null;
+}
+
 export class GpsFilter {
   constructor() {
     this.reset();
@@ -62,6 +74,7 @@ export class GpsFilter {
     this.rejected = [];
     this.sinceReset = 0;
     this.lastUsed = null;
+    this.lastRaw = null;
   }
 
   /** Slowest speed that explains moving from fix b to fix a, m/s (accuracy allowed for). */
@@ -124,7 +137,7 @@ export class GpsFilter {
   /**
    * @param fix { lat, lng, accuracy (m), speed (km/h), heading (deg), timestamp (ms) }
    * @returns filtered position (same shape) with `used` = false when the fix was rejected,
-   *          or null when nothing can be said yet.
+   *          or null when there's nothing new (no fix yet, or the phone repeated a stale one).
    */
   push(fix) {
     const raw = fix;
@@ -136,6 +149,13 @@ export class GpsFilter {
     const spd = Number.isFinite(fix.speed) ? fix.speed / 3.6 : NaN;
     const hdg = Number.isFinite(fix.heading) ? fix.heading : NaN;
     const vel = Number.isFinite(spd) && Number.isFinite(hdg) ? [spd * Math.sin(hdg * DEG), spd * Math.cos(hdg * DEG)] : [0, 0];
+
+    // A cached fix handed back again: the very same coordinates seconds later, while the
+    // rider was moving (some phones do this coming out of a tunnel or a GPS outage). The rider
+    // isn't there any more: nothing new to report.
+    const last = this.lastRaw;
+    this.lastRaw = { lat: fix.lat, lng: fix.lng, t };
+    if (this.x && last && fix.lat === last.lat && fix.lng === last.lng && t - last.t >= 2 && Math.hypot(this.x[2], this.x[3]) > 2) return null;
 
     const me = { lat: fix.lat, lng: fix.lng, t, acc, spd };
     // A fix claiming 0 m accuracy comes from an emulator or survey-grade receiver: trust it.

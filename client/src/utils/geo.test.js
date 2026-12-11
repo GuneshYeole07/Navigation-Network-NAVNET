@@ -42,4 +42,22 @@ describe("on-device navigation maths", () => {
     expect(tiles.length).toBeLessThan(200); // ~4 km route
     expect(haversine(L[0], L.at(-1))).toBeGreaterThan(2500);
   });
+
+  // A ghat hairpin: up ~1 km heading north, a tight bend, back down 42 m to the west heading south.
+  const leg = (lng, from, to) => Array.from({ length: 41 }, (_, i) => [from + ((to - from) * i) / 40, lng]);
+  const hairpin = [...leg(73.75, 18.4, 18.409), ...leg(73.7496, 18.409, 18.4)];
+  const hcum = cumulative(hairpin);
+  const legEnd = hcum[40];
+
+  it("hairpin: the leg the rider is riding wins (heading), even midway between the legs", () => {
+    const p = [18.405, 73.7498];
+    expect(project(p, hairpin, hcum, null, { from: legEnd - 600, reach: 1000, heading: 0 }).along).toBeLessThan(legEnd);
+    expect(project(p, hairpin, hcum, null, { from: legEnd + 300, reach: 1000, heading: 180 }).along).toBeGreaterThan(legEnd);
+  });
+
+  it("hairpin: a parked rider's GPS wander doesn't put them on the other leg", () => {
+    const from = project([18.4045, 73.75], hairpin, hcum).along;
+    const p = project([18.4045, 73.74973], hairpin, hcum, null, { from, reach: 100, expect: from });
+    expect(Math.abs(p.along - from)).toBeLessThan(30);
+  });
 });

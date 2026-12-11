@@ -41,6 +41,103 @@ const OSRM_REASONS = {
 
 class RouteError extends Error {}
 
+/*
+ * Turn-by-turn steps, stored with the trip: [{ index, duration, type, modifier?, name?, exit?, towards?, junctions? }]
+ *   index     the geometry vertex where the maneuver happens
+ *   duration  the routing engine's planned seconds from here to the next step (road type, speed
+ *             limits, junction delays): the ETA follows the road instead of an average speed
+ *   junctions how many junctions the stretch passes (town streets vs open road, for the ETA)
+ *   type/modifier  OSRM's vocabulary (turn, fork, end of road, on/off ramp, roundabout…; left,
+ *             slight right, uturn…). Every step is kept (their durations cover the whole route);
+ *             which ones are worth a spoken cue is decided where they're used (utils/guidance.js).
+ */
+const MAX_STEPS = 5000;
+const text = (s, max) => (typeof s === "string" && s.trim() && s.trim() !== "-" ? s.trim().slice(0, max) : undefined);
+const step = (index, duration, type, modifier, name, exit, towards, junctions) => {
+  const s = { index, duration: Math.round(Math.max(0, duration || 0) * 10) / 10, type };
+  if (modifier) s.modifier = modifier;
+  if (name) s.name = name;
+  if (Number.isInteger(exit) && exit > 0) s.exit = exit;
+  if (towards) s.towards = towards;
+  if (Number.isInteger(junctions)) s.junctions = junctions;
+  return s;
+};
+const turnAngle = (a, b) => Math.abs(((b - a + 540) % 360) - 180);
+
+/**
+ * OSRM's steps, pinned to the overview geometry: with overview=full every maneuver sits exactly
+ * on one of its vertices, found by walking forward (so a road ridden twice can't confuse it).
+ * Where one leg ends and the next starts (a stop on the way), arrive + depart become one step:
+ * a U-turn if the route doubles back there, otherwise just a waypoint.
+ */
+export function osrmSteps(legs, line) {
+  const out = [];
+  let from = 0;
+  let arrived = null; // the previous leg's arrival, waiting for the next leg's departure
+  for (const leg of legs || []) {
+    for (const s of leg.steps || []) {
+      const [lng, lat] = s.maneuver?.location || [];
+      let index = -1;
+      for (let i = from; i < line.length; i++) {
+        if (Math.abs(line[i][0] - lat) < 1e-6 && Math.abs(line[i][1] - lng) < 1e-6) {
+          index = i;
+          break;
+        }
+      }
+      if (index < 0) continue; // not on the geometry (never seen): skip rather than misplace it
+      from = index;
+      const m = s.maneuver;
+      const name = text(s.name, 100) || text(s.ref, 100);
+      if (m.type === "arrive") {
+        if (out.length) arrived = { index, bearing: m.bearing_before };
+        continue;
+      }
+      if (m.type === "depart" && arrived) {
+        const back = Number.isFinite(arrived.bearing) && Number.isFinite(m.bearing_after) && turnAngle(arrived.bearing, m.bearing_after) > 150;
+        out.push(step(index, s.duration, back ? "continue" : "waypoint", back ? "uturn" : undefined, name, null, null, s.intersections?.length));
+        arrived = null;
+        continue;
+      }
+      out.push(step(index, s.duration, m.type, m.modifier, name, m.exit, text(s.destinations, 100) || text(s.exits, 20), s.intersections?.length));
+      if (out.length >= MAX_STEPS) return out;
+    }
+  }
+  return out;
+}
+
+// OpenRouteService instruction types → OSRM's vocabulary.
+const ORS_TYPES = {
+  0: ["turn", "left"],
+  1: ["turn", "right"],
+  2: ["turn", "sharp left"],
+  3: ["turn", "sharp right"],
+  4: ["turn", "slight left"],
+  5: ["turn", "slight right"],
+  6: ["continue", "straight"],
+  7: ["roundabout"],
+  8: ["exit roundabout"],
+  9: ["continue", "uturn"],
+  10: ["arrive"],
+  11: ["depart"],
+  12: ["fork", "slight left"],
+  13: ["fork", "slight right"],
+};
+
+/** ORS steps carry their own geometry indices (way_points). */
+export function orsSteps(segments, pointCount) {
+  const out = [];
+  for (const seg of segments || []) {
+    for (const s of seg.steps || []) {
+      const [type, modifier] = ORS_TYPES[s.type] || [];
+      const index = s.way_points?.[0];
+      if (!type || type === "arrive" || !Number.isInteger(index) || index < 0 || index >= pointCount) continue;
+      out.push(step(index, s.duration, out.length && type === "depart" ? "waypoint" : type, modifier, text(s.name, 100), s.exit_number));
+      if (out.length >= MAX_STEPS) return out;
+    }
+  }
+  return out;
+}
+
 async function viaOrs(coords, profile) {
   const url = `https://api.openrouteservice.org/v2/directions/${ORS_PROFILES[profile]}/geojson`;
   const data = await fetchJson(url, {
@@ -50,24 +147,28 @@ async function viaOrs(coords, profile) {
   });
   const f = data.features?.[0];
   if (!f) throw new Error("ORS returned no route");
+  const geometry = f.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
   return {
-    geometry: f.geometry.coordinates.map(([lng, lat]) => [lat, lng]),
+    geometry,
     distance: f.properties.summary.distance,
     duration: f.properties.summary.duration,
+    steps: orsSteps(f.properties.segments, geometry.length),
     provider: "openrouteservice",
   };
 }
 
 async function viaOsrm(coords, base, profileName) {
   const path = coords.map(([lat, lng]) => `${lng},${lat}`).join(";");
-  const url = `${base}/route/v1/${profileName}/${path}?overview=full&geometries=geojson`;
+  const url = `${base}/route/v1/${profileName}/${path}?overview=full&geometries=geojson&steps=true`;
   const data = await fetchJson(url, { headers: { "User-Agent": env.geoUserAgent } });
   const r = data.routes?.[0];
   if (data.code !== "Ok" || !r) throw new RouteError(OSRM_REASONS[data.code] || `OSRM: ${data.code}`);
+  const geometry = r.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
   return {
-    geometry: r.geometry.coordinates.map(([lng, lat]) => [lat, lng]),
+    geometry,
     distance: r.distance,
     duration: r.duration,
+    steps: osrmSteps(r.legs, geometry),
     provider: "osrm",
   };
 }

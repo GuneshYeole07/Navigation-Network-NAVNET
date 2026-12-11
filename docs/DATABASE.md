@@ -147,8 +147,8 @@ Group-riding columns: `User.bloodGroup / emergencyName / emergencyPhone / medica
 
 ```bash
 cd server
-npx prisma migrate dev --name init   # first time: creates prisma/migrations and the tables
-npx prisma migrate deploy            # production: apply committed migrations
+npx prisma migrate deploy            # fresh database or production: apply prisma/migrations
+npx prisma migrate dev --name what-changed   # after editing schema.prisma: write a new migration
 npm run db:seed                      # idempotent demo data
 npx prisma studio                    # browse data in the browser
 ```

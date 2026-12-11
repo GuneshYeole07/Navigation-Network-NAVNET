@@ -40,12 +40,18 @@ export function bufferPosition(tripId, p) {
 
 export const bufferedCount = (tripId) => read(tripId).length;
 
+// The server takes one upload per 500 ms from a phone (socket/index.js): pause between chunks,
+// or every chunk after the first is refused and waits for the next retry (15 s each).
+const CHUNK_GAP_MS = 600;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 /** Upload everything buffered, oldest first, in chunks. Stops (keeping the rest) on failure. */
-export async function flushPositions(tripId, emit, chunk = 200) {
+export async function flushPositions(tripId, emit, { chunk = 200, pause = sleep } = {}) {
   let sent = 0;
   for (;;) {
     const points = read(tripId);
     if (!points.length) return sent;
+    if (sent) await pause(CHUNK_GAP_MS);
     const batch = points.slice(0, chunk);
     await emit("location:batch", { points: batch }); // throws on timeout → retried on next reconnect
     write(tripId, read(tripId).slice(batch.length));

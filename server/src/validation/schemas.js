@@ -71,6 +71,18 @@ const checkpoint = point.extend({
   eta: z.coerce.date().optional().nullable(),
 });
 
+// One turn-by-turn step of a previewed route (routing.service.js); `index` must be on the geometry.
+const routeStep = z.object({
+  index: z.number().int().nonnegative(),
+  duration: z.number().nonnegative().max(86400),
+  type: z.string().max(30),
+  modifier: z.string().max(20).optional(),
+  name: z.string().max(100).optional(),
+  exit: z.number().int().positive().max(50).optional(),
+  towards: z.string().max(100).optional(),
+  junctions: z.number().int().nonnegative().max(100000).optional(),
+});
+
 export const createTripSchema = z
   .object({
     name: trimmed(3, 80),
@@ -87,6 +99,7 @@ export const createTripSchema = z
         distance: z.number().nonnegative(),
         duration: z.number().nonnegative(),
         provider: z.string().max(30).default("osrm"),
+        steps: z.array(routeStep).max(5000).optional(),
       })
       .optional(),
     groupCode: z

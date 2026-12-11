@@ -100,7 +100,7 @@ Render → **New → PostgreSQL**. Copy the **Internal Database URL**.
   ```
 - Once, from the Render shell: `npm run db:seed` (optional demo data).
 
-> Commit `server/prisma/migrations` (created by `npm run db:migrate -- --name init` locally) before deploying, so `migrate deploy` has something to apply.
+> `server/prisma/migrations` is committed, and `migrate deploy` applies it. If you change `schema.prisma`, create a new migration locally (`npx prisma migrate dev --name what-changed` in `server/`) and commit it before deploying.
 
 > Render's free tier sleeps after inactivity, and its disk is ephemeral, so uploaded images vanish on redeploy. For persistent uploads, attach a Render Disk mounted at `server/uploads`, or swap Multer storage for S3/Cloudinary.
 

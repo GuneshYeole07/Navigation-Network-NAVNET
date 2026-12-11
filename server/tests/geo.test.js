@@ -37,4 +37,35 @@ describe("geo utils", () => {
     const outbound = projectOnLine(p, line, cum, { min: 0, max: 12000 });
     expect(outbound.along).toBeLessThan(12000);
   });
+
+  // A ghat hairpin: up 1 km heading north, a tight bend, back down 40 m to the west heading south.
+  const up = densify([[18.40, 73.75], [18.409, 73.75]], 25);
+  const down = densify([[18.409, 73.7496], [18.40, 73.7496]], 25);
+  const hairpin = [...up, ...down];
+  const hcum = cumulativeDistances(hairpin);
+  const legEnd = hcum[up.length - 1];
+
+  it("hairpin: a fix between the legs goes on the leg the rider is riding (heading)", () => {
+    const p = [18.405, 73.7498]; // midway between the legs, 20 m from each
+    const goingUp = projectOnLine(p, hairpin, hcum, null, { from: legEnd - 600, reach: 1000, heading: 0 });
+    expect(goingUp.along).toBeLessThan(legEnd);
+    const goingDown = projectOnLine(p, hairpin, hcum, null, { from: legEnd + 300, reach: 1000, heading: 180 });
+    expect(goingDown.along).toBeGreaterThan(legEnd);
+  });
+
+  it("hairpin: a parked rider's GPS wandering towards the other leg doesn't move them onto it", () => {
+    const from = projectOnLine([18.4045, 73.75], hairpin, hcum).along; // parked on the way up
+    // A few seconds later the fix has drifted 25 m west, nearer the way down; no heading (parked).
+    const p = projectOnLine([18.4045, 73.74973], hairpin, hcum, null, { from, reach: 100, expect: from });
+    expect(Math.abs(p.along - from)).toBeLessThan(30);
+  });
+
+  it("GPS jitter a few metres back doesn't jump the rider to a later pass of the same spot", () => {
+    const road = densify([[18.5, 73.8], [18.5, 73.81]], 50);
+    const outAndBack = [...road, ...road.slice(0, -1).reverse()];
+    const c = cumulativeDistances(outAndBack);
+    const from = 300;
+    const p = projectOnLine([18.5, 73.8 + 292 / 105600], outAndBack, c, null, { from, reach: 1000, expect: from });
+    expect(p.along).toBeLessThan(400); // 8 m back on the way out, not the way back (1.8 km on)
+  });
 });

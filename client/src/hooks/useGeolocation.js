@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BackgroundGeolocation, isNativeApp } from "../native/platform";
+import { BackgroundGeolocation, isNativeApp, platform } from "../native/platform";
 import { GpsFilter } from "../utils/gpsFilter";
 
 /**
@@ -54,7 +54,9 @@ export function useGeolocation(enabled = true) {
         if (err) {
           setError(
             err.code === "NOT_AUTHORIZED"
-              ? "Location permission denied. Allow location for NavNet in Android settings (choose “Allow all the time” for lock-screen navigation)."
+              ? platform === "ios"
+                ? "Location permission denied. Allow it in Settings → NavNet → Location (choose “Always” to keep sharing with the screen locked)."
+                : "Location permission denied. Allow location for NavNet in Android settings (choose “Allow all the time” for lock-screen navigation)."
               : "Couldn't get a GPS fix. Move to open sky or check location services.",
           );
           return;

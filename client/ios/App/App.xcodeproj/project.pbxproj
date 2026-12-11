@@ -15,11 +15,45 @@
 		504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
+		6F95003DDEF6207B4AC4D328 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF4B8C7E24F4A194624C8A83 /* ViewController.swift */; };
+		79E621B27E794DF626658C48 /* NavNetWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E0582B4878FACF7C0848E1A9 /* NavNetWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		8DBC8B835DE5F756A808A15D /* ActivityKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FE2164ACE8BF2060A5376FC1 /* ActivityKit.framework */; settings = {ATTRIBUTES = (Weak, ); }; };
+		92AC46D508FD50B8E98543B8 /* LiveActivityPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9495DB83F3D693E90071AD16 /* LiveActivityPlugin.swift */; };
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
+		A5911ED7B5B5A25C2A826139 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A26F76CE5D2A69608B53410B /* WidgetKit.framework */; };
+		D281E8D15C01D5FB9938B9F5 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 59B2C375F2AE1FFEA71A6AF9 /* SwiftUI.framework */; };
+		D5508328129D829FC02401F9 /* NavActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87C4637D9B9E82E94DC1D554 /* NavActivityAttributes.swift */; };
+		E8E703F98A4C2D5575DA807E /* NavActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87C4637D9B9E82E94DC1D554 /* NavActivityAttributes.swift */; };
+		EC513FA279DEA60C01D4B3B8 /* NavNetWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BAEA20DF5074091A3C7538C /* NavNetWidget.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		770B788E93990CC0C50EEE5D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3C32F594D5E0164F3BD8A0CD;
+			remoteInfo = NavNetWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		02918D7F7A60E5897C7E9165 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				79E621B27E794DF626658C48 /* NavNetWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
+		3D55F9A87B1C44E1B47D79BA /* NavNetWidget.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = NavNetWidget.xcconfig; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		504EC3071FED79650016851F /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -28,8 +62,17 @@
 		504EC3111FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		504EC3131FED79650016851F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
+		59B2C375F2AE1FFEA71A6AF9 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		5BAEA20DF5074091A3C7538C /* NavNetWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NavNetWidget.swift; sourceTree = "<group>"; };
+		832C0ECC74B0CAD2FBAFB1D1 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		87C4637D9B9E82E94DC1D554 /* NavActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NavActivityAttributes.swift; sourceTree = "<group>"; };
+		9495DB83F3D693E90071AD16 /* LiveActivityPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveActivityPlugin.swift; sourceTree = "<group>"; };
 		9582B6822FE993A50072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
+		A26F76CE5D2A69608B53410B /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		BF4B8C7E24F4A194624C8A83 /* ViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
+		E0582B4878FACF7C0848E1A9 /* NavNetWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NavNetWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		FE2164ACE8BF2060A5376FC1 /* ActivityKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ActivityKit.framework; path = System/Library/Frameworks/ActivityKit.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -38,6 +81,16 @@
 			buildActionMask = 2147483647;
 			files = (
 				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
+				8DBC8B835DE5F756A808A15D /* ActivityKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F676FD2F652A3886869225B8 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A5911ED7B5B5A25C2A826139 /* WidgetKit.framework in Frameworks */,
+				D281E8D15C01D5FB9938B9F5 /* SwiftUI.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -49,6 +102,9 @@
 			children = (
 				958DCC722DB07C7200EA8C5F /* debug.xcconfig */,
 				504EC3061FED79650016851F /* App */,
+				75D57F1799AB252768F8235C /* Shared */,
+				C9081795E6B2699E49E5EF51 /* NavNetWidget */,
+				D9EF4D09DBCD869F6BF4A174 /* Frameworks */,
 				504EC3051FED79650016851F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -57,6 +113,7 @@
 			isa = PBXGroup;
 			children = (
 				504EC3041FED79650016851F /* App.app */,
+				E0582B4878FACF7C0848E1A9 /* NavNetWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -73,13 +130,62 @@
 				504EC3131FED79650016851F /* Info.plist */,
 				2FAD9762203C412B000D30F8 /* config.xml */,
 				50B271D01FEDC1A000F3C39B /* public */,
+				BF4B8C7E24F4A194624C8A83 /* ViewController.swift */,
+				9495DB83F3D693E90071AD16 /* LiveActivityPlugin.swift */,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		75D57F1799AB252768F8235C /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				87C4637D9B9E82E94DC1D554 /* NavActivityAttributes.swift */,
+			);
+			name = Shared;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		C9081795E6B2699E49E5EF51 /* NavNetWidget */ = {
+			isa = PBXGroup;
+			children = (
+				5BAEA20DF5074091A3C7538C /* NavNetWidget.swift */,
+				832C0ECC74B0CAD2FBAFB1D1 /* Info.plist */,
+				3D55F9A87B1C44E1B47D79BA /* NavNetWidget.xcconfig */,
+			);
+			name = NavNetWidget;
+			path = NavNetWidget;
+			sourceTree = "<group>";
+		};
+		D9EF4D09DBCD869F6BF4A174 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				A26F76CE5D2A69608B53410B /* WidgetKit.framework */,
+				59B2C375F2AE1FFEA71A6AF9 /* SwiftUI.framework */,
+				FE2164ACE8BF2060A5376FC1 /* ActivityKit.framework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		3C32F594D5E0164F3BD8A0CD /* NavNetWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F473345C6C8D659A24E4A8BE /* Build configuration list for PBXNativeTarget "NavNetWidget" */;
+			buildPhases = (
+				0FC46953FCF8F60DC2C8B4A0 /* Sources */,
+				F676FD2F652A3886869225B8 /* Frameworks */,
+				AD29AB9048846B33DF1D1458 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = NavNetWidget;
+			productName = NavNetWidget;
+			productReference = E0582B4878FACF7C0848E1A9 /* NavNetWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		504EC3031FED79650016851F /* App */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 504EC3161FED79650016851F /* Build configuration list for PBXNativeTarget "App" */;
@@ -87,10 +193,12 @@
 				504EC3001FED79650016851F /* Sources */,
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
+				02918D7F7A60E5897C7E9165 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				9E6DBC4392DA51AD5C461C4D /* PBXTargetDependency */,
 			);
 			name = App;
 			packageProductDependencies = (
@@ -133,6 +241,7 @@
 			projectRoot = "";
 			targets = (
 				504EC3031FED79650016851F /* App */,
+				3C32F594D5E0164F3BD8A0CD /* NavNetWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -151,19 +260,47 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AD29AB9048846B33DF1D1458 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		0FC46953FCF8F60DC2C8B4A0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EC513FA279DEA60C01D4B3B8 /* NavNetWidget.swift in Sources */,
+				E8E703F98A4C2D5575DA807E /* NavActivityAttributes.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		504EC3001FED79650016851F /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
+				6F95003DDEF6207B4AC4D328 /* ViewController.swift in Sources */,
+				92AC46D508FD50B8E98543B8 /* LiveActivityPlugin.swift in Sources */,
+				D5508328129D829FC02401F9 /* NavActivityAttributes.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		9E6DBC4392DA51AD5C461C4D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = NavNetWidget;
+			target = 3C32F594D5E0164F3BD8A0CD /* NavNetWidget */;
+			targetProxy = 770B788E93990CC0C50EEE5D /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
 		504EC30B1FED79650016851F /* Main.storyboard */ = {
@@ -185,6 +322,32 @@
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
+		07204DEEA3FE42651871862B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 3D55F9A87B1C44E1B47D79BA /* NavNetWidget.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NavNetWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = NavNet;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.navnet.app.NavNetWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		504EC3141FED79650016851F /* Debug */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 958DCC722DB07C7200EA8C5F /* debug.xcconfig */;
@@ -338,6 +501,33 @@
 			};
 			name = Release;
 		};
+		EF3B4A49DE4177FEFC2AFB4A /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 3D55F9A87B1C44E1B47D79BA /* NavNetWidget.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NavNetWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = NavNet;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.navnet.app.NavNetWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -355,6 +545,15 @@
 			buildConfigurations = (
 				504EC3171FED79650016851F /* Debug */,
 				504EC3181FED79650016851F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F473345C6C8D659A24E4A8BE /* Build configuration list for PBXNativeTarget "NavNetWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				07204DEEA3FE42651871862B /* Debug */,
+				EF3B4A49DE4177FEFC2AFB4A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

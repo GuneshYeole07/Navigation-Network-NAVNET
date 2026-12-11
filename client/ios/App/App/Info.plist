@@ -34,6 +34,8 @@
 	<string>NavNet uses the microphone for push-to-talk voice messages to your group.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>NavNet lets you pick a photo for a trip or community.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

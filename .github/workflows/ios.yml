@@ -30,4 +30,23 @@ jobs:
           xcodebuild -version
           xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -quiet CODE_SIGNING_ALLOWED=NO build
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" -quiet CODE_SIGNING_ALLOWED=NO build
+
+      - name: Check the lock-screen widget (Live Activity) is inside the app
+        run: |
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/App.app"
+          WIDGET="$APP/PlugIns/NavNetWidget.appex"
+          plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$2"; }
+          live=$(plist NSSupportsLiveActivities "$APP/Info.plist")
+          kind=$(plist NSExtension:NSExtensionPointIdentifier "$WIDGET/Info.plist")
+          echo "app: iOS $(plist MinimumOSVersion "$APP/Info.plist")+, Live Activities: $live"
+          echo "widget: $kind, iOS $(plist MinimumOSVersion "$WIDGET/Info.plist")+"
+          if [ "$live" != "true" ] || [ "$kind" != "com.apple.widgetkit-extension" ]; then
+            echo "::error::The app or its widget is missing its Live Activity settings"; exit 1
+          fi
+          # iOS 15 has no ActivityKit, so the app must link it weakly or it won't open there.
+          links=$(for bin in "$APP/App" "$APP/App.debug.dylib"; do if [ -f "$bin" ]; then otool -l "$bin"; fi; done | grep -B2 'ActivityKit.framework')
+          echo "$links"
+          if ! grep -q 'cmd LC_LOAD_WEAK_DYLIB' <<< "$links" || grep -q 'cmd LC_LOAD_DYLIB' <<< "$links"; then
+            echo "::error::ActivityKit must be weak-linked (Optional) or the app crashes on iOS 15"; exit 1
+          fi

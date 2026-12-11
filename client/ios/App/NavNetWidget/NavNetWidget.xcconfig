@@ -1,0 +1,7 @@
+// Build settings for the NavNetWidget extension (the ride's Live Activity).
+//
+// The Live Activity needs iOS 16.2; the app itself still runs on iOS 15. This line lives here
+// rather than in project.pbxproj because the Capacitor CLI takes the first
+// IPHONEOS_DEPLOYMENT_TARGET it finds there as the app's minimum iOS when it writes
+// CapApp-SPM/Package.swift, and 16 would no longer match the app target.
+IPHONEOS_DEPLOYMENT_TARGET = 16.2

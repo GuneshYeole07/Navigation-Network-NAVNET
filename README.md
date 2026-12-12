@@ -18,6 +18,8 @@ It's built for bike rides, car convoys, cycling groups, treks, college trips and
 
 Real OpenStreetMap map and a real 29.9 km road route (Shaniwar Wada → Sinhagad Fort). The riders are simulated. **[Watch the 2-minute demo video](docs/demo/navnet-demo.mp4)** (GPS cleaning, a dead zone, a possible-crash alert).
 
+**[Watch a live group ride in real time](docs/demo/navnet-group-ride.mp4)** (2 min 12 s, not sped up): a rider's phone and the captain's live map side by side, six riders through Pune's old city (Shaniwar Wada → Laxmi Road). One rider is held at a red light, the captain gets a gap alert and broadcasts "Slow down, keep the group together", and NavNet reports when the group is back together. Real map and road route; the riders are simulated. Made with [`e2e/demo-video`](e2e/demo-video/README.md).
+
 | Rider | Admin |
 | --- | --- |
 | Join with Group ID + password | Create trips: route, waypoints, unlimited checkpoints |
@@ -263,7 +265,8 @@ Navigation-Network-NAVNET/
 ├── analytics/                 Python FastAPI service: ride insights, learned ETA, GPS cleaning,
 │                              safety monitor (crash / unusual movement), load tester, pytest suite
 ├── integrations/n8n/          Ready-to-import n8n workflow for SOS / crash / trip webhooks
-├── e2e/                       Playwright end-to-end tests: run_e2e.py (two browsers), group_ride.py (three phones)
+├── e2e/                       Playwright end-to-end tests: run_e2e.py (two browsers), group_ride.py (three phones),
+│                              demo-video/ (records the real-time group ride video)
 ├── docs/                      Architecture, API, database, deployment, testing, screenshots, demo video
 ├── Dockerfile, docker-compose.yml, render.yaml (Render blueprint), .github/workflows/ (CI, Android APK, iPhone build check)
 ```
